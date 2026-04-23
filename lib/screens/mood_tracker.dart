@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'dart:math' as math;
 import 'dart:ui';
 import '../theme.dart';
+import '../storage.dart';
 
 class MoodTrackerPage extends StatefulWidget {
   const MoodTrackerPage({super.key});
@@ -12,106 +13,83 @@ class MoodTrackerPage extends StatefulWidget {
 class _MoodTrackerPageState extends State<MoodTrackerPage>
     with TickerProviderStateMixin {
   String? _selectedMood;
+  bool _showNote = false;
+  final _noteCtrl = TextEditingController();
+
   late AnimationController _entranceCtrl;
   late AnimationController _floatCtrl;
-  late AnimationController _bgCtrl;
-  late List<AnimationController> _moodCtrls;
-  final _noteCtrl = TextEditingController();
-  bool _showNote = false;
+  late List<AnimationController> _orbCtrls;
 
   static const _moods = [
     {
-      'id': 'awful',
-      'label': 'Awful',
-      'emoji': '😵',
-      'color': Color(0xFFCD6B6B),
-      'note': 'That\'s really rough. Want to write about it?',
-    },
-    {
-      'id': 'bad',
-      'label': 'Bad',
-      'emoji': '😔',
-      'color': Color(0xFF9B7FC7),
-      'note': 'Sorry you\'re feeling this way.',
-    },
-    {
-      'id': 'poor',
-      'label': 'Poor',
-      'emoji': '😟',
-      'color': Color(0xFF6B8FCD),
-      'note': 'Things will get better.',
-    },
-    {
-      'id': 'neutral',
-      'label': 'Neutral',
-      'emoji': '😐',
-      'color': Color(0xFF6BB5CD),
-      'note': 'A steady day. That\'s okay.',
-    },
-    {
-      'id': 'good',
-      'label': 'Good',
-      'emoji': '🙂',
-      'color': Color(0xFF6BCD9B),
-      'note': 'Nice! Keep that energy going.',
+      'id': 'excellent',
+      'label': 'Excellent',
+      'emoji': '🤩',
+      'color': Color(0xFFFF9500),
     },
     {
       'id': 'great',
       'label': 'Great',
       'emoji': '😊',
       'color': Color(0xFFCDB96B),
-      'note': 'Love to hear it! What made today great?',
     },
+    {'id': 'good', 'label': 'Good', 'emoji': '🙂', 'color': Color(0xFF6BCD9B)},
     {
-      'id': 'excellent',
-      'label': 'Excellent',
-      'emoji': '🤩',
-      'color': Color(0xFFCD8B6B),
-      'note': 'Incredible! You\'re on fire today!',
+      'id': 'neutral',
+      'label': 'Neutral',
+      'emoji': '😐',
+      'color': Color(0xFF6BB5CD),
+    },
+    {'id': 'poor', 'label': 'Poor', 'emoji': '😟', 'color': Color(0xFF6B8FCD)},
+    {'id': 'bad', 'label': 'Bad', 'emoji': '😔', 'color': Color(0xFF9B7FC7)},
+    {
+      'id': 'awful',
+      'label': 'Awful',
+      'emoji': '😵',
+      'color': Color(0xFFCD6B6B),
     },
   ];
 
-  // Circular layout positions (like your reference)
-  static const _positions = [
-    Offset(0.5, 0.12), // top center       — Excellent
-    Offset(0.82, 0.3), // top right        — Great
-    Offset(0.82, 0.62), // bottom right     — Good
-    Offset(0.5, 0.75), // bottom center    — Neutral
-    Offset(0.18, 0.62), // bottom left      — Poor
-    Offset(0.18, 0.3), // top left         — Bad
-    Offset(0.5, 0.44), // center           — Awful (special)
-  ];
+  // Circular layout positions (fraction of screen)
+  static List<Offset> _positions(double w, double h) {
+    const cx = 0.5;
+    const cy = 0.44;
+    const r = 0.31;
+    return [
+      Offset(cx, cy - r), // top — Excellent
+      Offset(cx + r * 0.87, cy - r * 0.5), // top-right — Great
+      Offset(cx + r * 0.87, cy + r * 0.5), // bot-right — Good
+      Offset(cx, cy + r), // bottom — Neutral
+      Offset(cx - r * 0.87, cy + r * 0.5), // bot-left — Poor
+      Offset(cx - r * 0.87, cy - r * 0.5), // top-left — Bad
+      Offset(cx, cy), // center — Awful
+    ];
+  }
 
   @override
   void initState() {
     super.initState();
     _entranceCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1000),
+      duration: const Duration(milliseconds: 900),
     );
     _floatCtrl = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 3),
     )..repeat(reverse: true);
-    _bgCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 600),
-    );
-
-    _moodCtrls = List.generate(
-      _moods.length,
+    _orbCtrls = List.generate(
+      7,
       (i) => AnimationController(
         vsync: this,
-        duration: Duration(milliseconds: 400 + i * 60),
+        duration: Duration(milliseconds: 500 + i * 50),
       ),
     );
-
-    // Stagger entrance
     Future.delayed(const Duration(milliseconds: 100), () {
+      if (!mounted) return;
       _entranceCtrl.forward();
-      for (int i = 0; i < _moodCtrls.length; i++) {
-        Future.delayed(Duration(milliseconds: i * 80), () {
-          if (mounted) _moodCtrls[i].forward();
+      for (int i = 0; i < _orbCtrls.length; i++) {
+        Future.delayed(Duration(milliseconds: i * 70), () {
+          if (mounted) _orbCtrls[i].forward();
         });
       }
     });
@@ -121,37 +99,38 @@ class _MoodTrackerPageState extends State<MoodTrackerPage>
   void dispose() {
     _entranceCtrl.dispose();
     _floatCtrl.dispose();
-    _bgCtrl.dispose();
-    for (final c in _moodCtrls) {
-      c.dispose();
-    }
+    for (final c in _orbCtrls) c.dispose();
     _noteCtrl.dispose();
     super.dispose();
   }
 
-  void _selectMood(String id) {
+  void _pick(String id) {
     SoundEngine().tap();
     setState(() {
       _selectedMood = id;
       _showNote = true;
     });
-    _bgCtrl.forward(from: 0);
   }
 
   Color get _bgColor {
     if (_selectedMood == null) return const Color(0xFFEEF2F5);
     final mood = _moods.firstWhere((m) => m['id'] == _selectedMood);
-    return (mood['color'] as Color).withOpacity(0.15);
+    return (mood['color'] as Color).withOpacity(0.12);
   }
 
   @override
   Widget build(BuildContext context) {
     final dark = HabifyTheme().isDarkContext(context);
     final th = HabifyTheme();
-    final accent = th.accent;
-    final size = MediaQuery.of(context).size;
+    if (_showNote) return _noteScreen(dark, th);
+    return _orbScreen(dark, th);
+  }
 
-    if (_showNote) return _buildNoteScreen(dark, th);
+  // ── Orb selection screen ──────────────────────────────────────
+  Widget _orbScreen(bool dark, HabifyTheme th) {
+    final size = MediaQuery.of(context).size;
+    final pos = _positions(size.width, size.height);
+    final accent = HabifyTheme().accent;
 
     return Scaffold(
       body: AnimatedContainer(
@@ -160,26 +139,26 @@ class _MoodTrackerPageState extends State<MoodTrackerPage>
         child: SafeArea(
           child: Stack(
             children: [
-              // Floating background bubbles
+              // Floating background particles
               ...List.generate(
-                6,
+                8,
                 (i) => AnimatedBuilder(
                   animation: _floatCtrl,
                   builder: (_, __) {
-                    final rng = math.Random(i * 13);
+                    final rng = math.Random(i * 17);
                     final x = rng.nextDouble() * size.width;
-                    final y = rng.nextDouble() * size.height * 0.8;
+                    final y = rng.nextDouble() * size.height * 0.85;
                     final off =
-                        math.sin(_floatCtrl.value * math.pi * 2 + i) * 8;
+                        math.sin(_floatCtrl.value * math.pi * 2 + i) * 10;
                     return Positioned(
                       left: x,
                       top: y + off,
                       child: Container(
-                        width: 8 + rng.nextDouble() * 16,
-                        height: 8 + rng.nextDouble() * 16,
+                        width: 6 + rng.nextDouble() * 14,
+                        height: 6 + rng.nextDouble() * 14,
                         decoration: BoxDecoration(
                           color: accent.withOpacity(
-                            0.06 + rng.nextDouble() * 0.06,
+                            0.04 + rng.nextDouble() * 0.06,
                           ),
                           shape: BoxShape.circle,
                         ),
@@ -194,151 +173,145 @@ class _MoodTrackerPageState extends State<MoodTrackerPage>
                   // Header
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                    child: Row(
-                      children: [
-                        GestureDetector(
-                          onTap: () => Navigator.pop(context),
-                          child: Container(
-                            width: 36,
-                            height: 36,
-                            decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.2),
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: Colors.white.withOpacity(0.4),
+                    child: FadeTransition(
+                      opacity: _entranceCtrl,
+                      child: Row(
+                        children: [
+                          GestureDetector(
+                            onTap: () => Navigator.pop(context),
+                            child: Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withOpacity(0.18),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Colors.white.withOpacity(0.3),
+                                ),
                               ),
-                            ),
-                            child: Icon(
-                              Icons.close_rounded,
-                              color: th.textSec(dark),
-                              size: 18,
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: Center(
-                            child: Text(
-                              _formatDate(DateTime.now()),
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
+                              child: Icon(
+                                Icons.close_rounded,
                                 color: th.textSec(dark),
+                                size: 18,
                               ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 36),
-                      ],
+                          Expanded(
+                            child: Center(
+                              child: Text(
+                                _fmtDate(DateTime.now()),
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                  color: th.textSec(dark),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 36),
+                        ],
+                      ),
                     ),
                   ),
 
-                  // Question
+                  // Title
                   Padding(
-                    padding: const EdgeInsets.only(top: 32, bottom: 16),
-                    child: FadeTransition(
-                      opacity: _entranceCtrl,
-                      child: Text(
-                        'How you feel now?',
-                        style: TextStyle(
-                          fontSize: 26,
-                          fontWeight: FontWeight.w800,
-                          color: th.textPri(dark),
-                          shadows: [
-                            Shadow(
-                              color: accent.withOpacity(0.2),
-                              blurRadius: 12,
-                              offset: const Offset(0, 2),
+                    padding: const EdgeInsets.only(top: 28),
+                    child: SlideTransition(
+                      position:
+                          Tween<Offset>(
+                            begin: const Offset(0, -0.5),
+                            end: Offset.zero,
+                          ).animate(
+                            CurvedAnimation(
+                              parent: _entranceCtrl,
+                              curve: Curves.easeOutCubic,
                             ),
-                          ],
+                          ),
+                      child: FadeTransition(
+                        opacity: _entranceCtrl,
+                        child: Text(
+                          'How you feel now?',
+                          style: TextStyle(
+                            fontSize: 26,
+                            fontWeight: FontWeight.w900,
+                            color: th.textPri(dark),
+                            shadows: [
+                              Shadow(
+                                color: accent.withOpacity(0.18),
+                                blurRadius: 12,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
 
-                  // Mood orbs in circular layout
+                  // Orb layout
                   Expanded(
                     child: Stack(
-                      children: [
-                        // Center label when hovering
-                        Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const SizedBox(height: 80),
-                              Text(
-                                '',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  color: th.textSec(dark),
+                      children: List.generate(_moods.length, (i) {
+                        final mood = _moods[i];
+                        final p = pos[i];
+                        final isCenter = i == 6;
+                        final orbSize = isCenter ? 88.0 : 76.0;
+                        return AnimatedBuilder(
+                          animation: Listenable.merge([
+                            _orbCtrls[i],
+                            _floatCtrl,
+                          ]),
+                          builder: (_, __) {
+                            final ent = CurvedAnimation(
+                              parent: _orbCtrls[i],
+                              curve: Curves.elasticOut,
+                            ).value;
+                            final float =
+                                math.sin(
+                                  _floatCtrl.value * math.pi * 2 + i * 0.9,
+                                ) *
+                                5;
+                            return Positioned(
+                              left: p.dx * size.width - orbSize / 2,
+                              top: p.dy * size.height * 0.72 + float,
+                              child: Transform.scale(
+                                scale: ent,
+                                child: _OrbWidget(
+                                  mood: mood,
+                                  size: orbSize,
+                                  dark: dark,
+                                  onTap: () => _pick(mood['id'] as String),
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
-
-                        // Mood orbs
-                        ...List.generate(_moods.length, (i) {
-                          final mood = _moods[i];
-                          final pos = _positions[i];
-                          return AnimatedBuilder(
-                            animation: Listenable.merge([
-                              _moodCtrls[i],
-                              _floatCtrl,
-                            ]),
-                            builder: (_, __) {
-                              final entrance = CurvedAnimation(
-                                parent: _moodCtrls[i],
-                                curve: Curves.elasticOut,
-                              ).value;
-                              final float =
-                                  math.sin(
-                                    _floatCtrl.value * math.pi * 2 + i * 0.8,
-                                  ) *
-                                  4;
-                              final isCenter = i == 6;
-                              final size2 = isCenter ? 90.0 : 80.0;
-
-                              return Positioned(
-                                left: pos.dx * size.width - size2 / 2,
-                                top: pos.dy * (size.height * 0.55) + float,
-                                child: Transform.scale(
-                                  scale: entrance,
-                                  child: _MoodOrb(
-                                    mood: mood,
-                                    size: size2,
-                                    isCenter: isCenter,
-                                    dark: dark,
-                                    onTap: () =>
-                                        _selectMood(mood['id'] as String),
-                                  ),
-                                ),
-                              );
-                            },
-                          );
-                        }),
-                      ],
+                            );
+                          },
+                        );
+                      }),
                     ),
                   ),
 
-                  // Close button
+                  // Close
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 32),
-                    child: GestureDetector(
-                      onTap: () => Navigator.pop(context),
-                      child: Container(
-                        width: 52,
-                        height: 52,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.15),
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: Colors.white.withOpacity(0.3),
+                    padding: const EdgeInsets.only(bottom: 28),
+                    child: FadeTransition(
+                      opacity: _entranceCtrl,
+                      child: GestureDetector(
+                        onTap: () => Navigator.pop(context),
+                        child: Container(
+                          width: 52,
+                          height: 52,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.12),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: Colors.white.withOpacity(0.28),
+                            ),
                           ),
-                        ),
-                        child: Icon(
-                          Icons.close_rounded,
-                          color: th.textSec(dark),
-                          size: 22,
+                          child: Icon(
+                            Icons.close_rounded,
+                            color: th.textSec(dark),
+                            size: 22,
+                          ),
                         ),
                       ),
                     ),
@@ -352,7 +325,8 @@ class _MoodTrackerPageState extends State<MoodTrackerPage>
     );
   }
 
-  Widget _buildNoteScreen(bool dark, HabifyTheme th) {
+  // ── Note screen ───────────────────────────────────────────────
+  Widget _noteScreen(bool dark, HabifyTheme th) {
     final mood = _moods.firstWhere((m) => m['id'] == _selectedMood);
     final col = mood['color'] as Color;
 
@@ -374,10 +348,10 @@ class _MoodTrackerPageState extends State<MoodTrackerPage>
                         width: 36,
                         height: 36,
                         decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.2),
+                          color: Colors.white.withOpacity(0.18),
                           shape: BoxShape.circle,
                           border: Border.all(
-                            color: Colors.white.withOpacity(0.3),
+                            color: Colors.white.withOpacity(0.28),
                           ),
                         ),
                         child: Icon(
@@ -390,7 +364,7 @@ class _MoodTrackerPageState extends State<MoodTrackerPage>
                     Expanded(
                       child: Center(
                         child: Text(
-                          _formatDate(DateTime.now()),
+                          _fmtDate(DateTime.now()),
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w600,
@@ -400,11 +374,9 @@ class _MoodTrackerPageState extends State<MoodTrackerPage>
                       ),
                     ),
                     GestureDetector(
-                      onTap: () {
-                        SoundEngine().complete();
-                        Navigator.pop(context);
-                      },
-                      child: Container(
+                      onTap: _saveMood,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 18,
                           vertical: 8,
@@ -412,6 +384,13 @@ class _MoodTrackerPageState extends State<MoodTrackerPage>
                         decoration: BoxDecoration(
                           color: col,
                           borderRadius: BorderRadius.circular(20),
+                          boxShadow: [
+                            BoxShadow(
+                              color: col.withOpacity(0.35),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
                         ),
                         child: const Text(
                           'Save',
@@ -431,81 +410,80 @@ class _MoodTrackerPageState extends State<MoodTrackerPage>
 
               const SizedBox(height: 24),
 
-              // Selected mood card
+              // Mood card
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(24),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                    child: Container(
-                      padding: const EdgeInsets.all(24),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(dark ? 0.05 : 0.7),
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(
-                          color: Colors.white.withOpacity(0.4),
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0.8, end: 1.0),
+                  duration: const Duration(milliseconds: 500),
+                  curve: Curves.elasticOut,
+                  builder: (_, v, child) =>
+                      Transform.scale(scale: v, child: child),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(24),
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                      child: Container(
+                        padding: const EdgeInsets.all(24),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(dark ? 0.05 : 0.7),
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(
+                            color: Colors.white.withOpacity(0.35),
+                          ),
                         ),
-                      ),
-                      child: Column(
-                        children: [
-                          // Animated mood orb
-                          _AnimatedMoodOrb(
-                            emoji: mood['emoji'] as String,
-                            color: col,
-                            size: 90,
-                          ),
-                          const SizedBox(height: 12),
-                          // Mood label with brushstroke effect
-                          Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              Container(
-                                height: 8,
-                                width: 140,
-                                decoration: BoxDecoration(
-                                  color: col.withOpacity(0.25),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                              ),
-                              Text(
-                                mood['label'] as String,
-                                style: TextStyle(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w800,
-                                  color: th.textPri(dark),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 20),
-                          // Note input
-                          GestureDetector(
-                            onTap: () {},
-                            child: Container(
-                              width: double.infinity,
-                              constraints: const BoxConstraints(minHeight: 60),
-                              child: TextField(
-                                controller: _noteCtrl,
-                                maxLines: null,
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  color: th.textPri(dark),
-                                  height: 1.5,
-                                ),
-                                decoration: InputDecoration(
-                                  hintText: 'Tap to write a note',
-                                  hintStyle: TextStyle(
-                                    color: th.textSec(dark),
-                                    fontSize: 15,
+                        child: Column(
+                          children: [
+                            _BouncingOrb(
+                              emoji: mood['emoji'] as String,
+                              color: col,
+                              size: 90,
+                            ),
+                            const SizedBox(height: 14),
+                            // Brushstroke label
+                            Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                Container(
+                                  height: 8,
+                                  width: 150,
+                                  decoration: BoxDecoration(
+                                    color: col.withOpacity(0.22),
+                                    borderRadius: BorderRadius.circular(4),
                                   ),
-                                  border: InputBorder.none,
-                                  contentPadding: EdgeInsets.zero,
                                 ),
+                                Text(
+                                  mood['label'] as String,
+                                  style: TextStyle(
+                                    fontSize: 24,
+                                    fontWeight: FontWeight.w800,
+                                    color: th.textPri(dark),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 20),
+                            TextField(
+                              controller: _noteCtrl,
+                              maxLines: null,
+                              minLines: 2,
+                              style: TextStyle(
+                                fontSize: 15,
+                                color: th.textPri(dark),
+                                height: 1.5,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: 'Tap to write a note',
+                                hintStyle: TextStyle(
+                                  color: th.textSec(dark),
+                                  fontSize: 15,
+                                ),
+                                border: InputBorder.none,
+                                contentPadding: EdgeInsets.zero,
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -514,7 +492,7 @@ class _MoodTrackerPageState extends State<MoodTrackerPage>
 
               const Spacer(),
 
-              // Add reason button
+              // Bottom actions
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
                 child: Row(
@@ -529,10 +507,10 @@ class _MoodTrackerPageState extends State<MoodTrackerPage>
                           vertical: 10,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(dark ? 0.08 : 0.6),
+                          color: Colors.white.withOpacity(dark ? 0.08 : 0.55),
                           borderRadius: BorderRadius.circular(20),
                           border: Border.all(
-                            color: Colors.white.withOpacity(0.4),
+                            color: Colors.white.withOpacity(0.35),
                           ),
                         ),
                         child: Text(
@@ -549,25 +527,30 @@ class _MoodTrackerPageState extends State<MoodTrackerPage>
                     ),
                     const Spacer(),
                     GestureDetector(
-                      onTap: () {
-                        SoundEngine().complete();
-                        Navigator.pop(context);
-                      },
-                      child: Container(
+                      onTap: _saveMood,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 24,
-                          vertical: 10,
+                          horizontal: 28,
+                          vertical: 12,
                         ),
                         decoration: BoxDecoration(
                           color: col,
-                          borderRadius: BorderRadius.circular(20),
+                          borderRadius: BorderRadius.circular(24),
+                          boxShadow: [
+                            BoxShadow(
+                              color: col.withOpacity(0.38),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
                         ),
                         child: const Text(
                           'Save',
                           style: TextStyle(
                             color: Colors.white,
                             fontWeight: FontWeight.w700,
-                            fontSize: 14,
+                            fontSize: 15,
                             decoration: TextDecoration.underline,
                             decorationColor: Colors.white,
                           ),
@@ -584,42 +567,53 @@ class _MoodTrackerPageState extends State<MoodTrackerPage>
     );
   }
 
-  String _formatDate(DateTime d) =>
+  void _saveMood() {
+    SoundEngine().complete();
+    if (_selectedMood != null) {
+      HabifyStorage().saveMoodLog(
+        _selectedMood!,
+        _noteCtrl.text,
+        DateTime.now(),
+      );
+    }
+    Navigator.pop(context);
+  }
+
+  String _fmtDate(DateTime d) =>
       '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}';
 }
 
-// ── Animated Mood Orb ────────────────────────────────────────────
-class _MoodOrb extends StatefulWidget {
+// ── Orb Widget ────────────────────────────────────────────────────
+class _OrbWidget extends StatefulWidget {
   final Map<String, dynamic> mood;
   final double size;
-  final bool isCenter, dark;
+  final bool dark;
   final VoidCallback onTap;
-  const _MoodOrb({
+  const _OrbWidget({
     required this.mood,
     required this.size,
-    required this.isCenter,
     required this.dark,
     required this.onTap,
   });
   @override
-  State<_MoodOrb> createState() => _MoodOrbState();
+  State<_OrbWidget> createState() => _OrbWidgetState();
 }
 
-class _MoodOrbState extends State<_MoodOrb>
+class _OrbWidgetState extends State<_OrbWidget>
     with SingleTickerProviderStateMixin {
   late AnimationController _pressCtrl;
-  late Animation<double> _pressAnim;
+  late Animation<double> _press;
 
   @override
   void initState() {
     super.initState();
     _pressCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 120),
+      duration: const Duration(milliseconds: 100),
     );
-    _pressAnim = Tween<double>(
+    _press = Tween<double>(
       begin: 1.0,
-      end: 0.9,
+      end: 0.88,
     ).animate(CurvedAnimation(parent: _pressCtrl, curve: Curves.easeInOut));
   }
 
@@ -632,7 +626,6 @@ class _MoodOrbState extends State<_MoodOrb>
   @override
   Widget build(BuildContext context) {
     final col = widget.mood['color'] as Color;
-
     return GestureDetector(
       onTapDown: (_) => _pressCtrl.forward(),
       onTapUp: (_) {
@@ -641,67 +634,82 @@ class _MoodOrbState extends State<_MoodOrb>
       },
       onTapCancel: () => _pressCtrl.reverse(),
       child: ScaleTransition(
-        scale: _pressAnim,
+        scale: _press,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Orb
             Container(
               width: widget.size,
               height: widget.size,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 gradient: RadialGradient(
-                  center: const Alignment(-0.3, -0.3),
-                  radius: 0.8,
-                  colors: [col.withOpacity(0.9), col, col.withOpacity(0.7)],
+                  center: const Alignment(-0.3, -0.35),
+                  radius: 0.75,
+                  colors: [
+                    Color.lerp(col, Colors.white, 0.35)!,
+                    col,
+                    Color.lerp(col, Colors.black, 0.15)!,
+                  ],
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: col.withOpacity(0.35),
-                    blurRadius: 16,
-                    spreadRadius: 2,
-                    offset: const Offset(0, 4),
+                    color: col.withOpacity(0.38),
+                    blurRadius: 14,
+                    spreadRadius: 1,
+                    offset: const Offset(0, 5),
                   ),
                   BoxShadow(
                     color: Colors.white.withOpacity(0.25),
-                    blurRadius: 8,
-                    offset: const Offset(-4, -4),
+                    blurRadius: 6,
+                    offset: const Offset(-3, -3),
                   ),
                 ],
               ),
               child: Stack(
                 children: [
-                  // Gloss highlight
+                  // Top gloss
                   Positioned(
                     top: widget.size * 0.1,
-                    left: widget.size * 0.2,
+                    left: widget.size * 0.22,
                     child: Container(
-                      width: widget.size * 0.35,
-                      height: widget.size * 0.2,
+                      width: widget.size * 0.32,
+                      height: widget.size * 0.16,
                       decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.3),
+                        color: Colors.white.withOpacity(0.35),
                         borderRadius: BorderRadius.circular(widget.size),
                       ),
                     ),
                   ),
-                  // Emoji face
+                  // Bottom gloss
+                  Positioned(
+                    bottom: widget.size * 0.12,
+                    right: widget.size * 0.18,
+                    child: Container(
+                      width: widget.size * 0.16,
+                      height: widget.size * 0.08,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.15),
+                        borderRadius: BorderRadius.circular(widget.size),
+                      ),
+                    ),
+                  ),
+                  // Emoji
                   Center(
                     child: Text(
                       widget.mood['emoji'] as String,
-                      style: TextStyle(fontSize: widget.size * 0.42),
+                      style: TextStyle(fontSize: widget.size * 0.44),
                     ),
                   ),
                 ],
               ),
             ),
             const SizedBox(height: 6),
-            // Label
             Text(
               widget.mood['label'] as String,
               style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
                 color: widget.dark ? Colors.white70 : Colors.black54,
               ),
             ),
@@ -712,35 +720,40 @@ class _MoodOrbState extends State<_MoodOrb>
   }
 }
 
-// ── Animated orb for note screen ─────────────────────────────────
-class _AnimatedMoodOrb extends StatefulWidget {
+// ── Bouncing Orb ──────────────────────────────────────────────────
+class _BouncingOrb extends StatefulWidget {
   final String emoji;
   final Color color;
   final double size;
-  const _AnimatedMoodOrb({
+  const _BouncingOrb({
     required this.emoji,
     required this.color,
     required this.size,
   });
   @override
-  State<_AnimatedMoodOrb> createState() => _AnimatedMoodOrbState();
+  State<_BouncingOrb> createState() => _BouncingOrbState();
 }
 
-class _AnimatedMoodOrbState extends State<_AnimatedMoodOrb>
+class _BouncingOrbState extends State<_BouncingOrb>
     with SingleTickerProviderStateMixin {
   late AnimationController _ctrl;
   late Animation<double> _bounce;
+  late Animation<double> _shadow;
 
   @override
   void initState() {
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 2),
+      duration: const Duration(milliseconds: 1600),
     )..repeat(reverse: true);
     _bounce = Tween<double>(
-      begin: -6,
-      end: 6,
+      begin: -8,
+      end: 8,
+    ).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut));
+    _shadow = Tween<double>(
+      begin: 0.5,
+      end: 1.0,
     ).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut));
   }
 
@@ -753,58 +766,71 @@ class _AnimatedMoodOrbState extends State<_AnimatedMoodOrb>
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: _bounce,
-      builder: (_, __) => Transform.translate(
-        offset: Offset(0, _bounce.value),
-        child: Container(
-          width: widget.size,
-          height: widget.size,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: RadialGradient(
-              center: const Alignment(-0.3, -0.3),
-              radius: 0.8,
-              colors: [
-                widget.color.withOpacity(0.9),
-                widget.color,
-                widget.color.withOpacity(0.7),
-              ],
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: widget.color.withOpacity(0.4),
-                blurRadius: 20,
-                spreadRadius: 3,
-                offset: Offset(0, 4 + _bounce.value * 0.3),
-              ),
-            ],
-          ),
-          child: Stack(
-            children: [
-              Positioned(
-                top: widget.size * 0.1,
-                left: widget.size * 0.2,
-                child: Container(
-                  width: widget.size * 0.35,
-                  height: widget.size * 0.18,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.3),
-                    borderRadius: BorderRadius.circular(widget.size),
+      animation: _ctrl,
+      builder: (_, __) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Transform.translate(
+            offset: Offset(0, _bounce.value),
+            child: Container(
+              width: widget.size,
+              height: widget.size,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  center: const Alignment(-0.3, -0.35),
+                  radius: 0.75,
+                  colors: [
+                    Color.lerp(widget.color, Colors.white, 0.35)!,
+                    widget.color,
+                    Color.lerp(widget.color, Colors.black, 0.15)!,
+                  ],
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: widget.color.withOpacity(0.4),
+                    blurRadius: 20 * _shadow.value,
+                    spreadRadius: 2 * _shadow.value,
+                    offset: Offset(0, 6 - _bounce.value * 0.3),
                   ),
-                ),
+                ],
               ),
-              Center(
-                child: Text(
-                  widget.emoji,
-                  style: TextStyle(fontSize: widget.size * 0.44),
-                ),
+              child: Stack(
+                children: [
+                  Positioned(
+                    top: widget.size * 0.1,
+                    left: widget.size * 0.22,
+                    child: Container(
+                      width: widget.size * 0.32,
+                      height: widget.size * 0.16,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.35),
+                        borderRadius: BorderRadius.circular(widget.size),
+                      ),
+                    ),
+                  ),
+                  Center(
+                    child: Text(
+                      widget.emoji,
+                      style: TextStyle(fontSize: widget.size * 0.44),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
-        ),
+          // Floor shadow
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 50),
+            width: widget.size * 0.5 * _shadow.value,
+            height: 6,
+            decoration: BoxDecoration(
+              color: widget.color.withOpacity(0.15 * _shadow.value),
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+        ],
       ),
     );
   }
 }
-
-// Need this for SoundEngine access

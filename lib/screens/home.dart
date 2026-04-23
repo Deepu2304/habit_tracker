@@ -3,6 +3,7 @@ import 'package:confetti/confetti.dart';
 import 'dart:ui';
 import 'dart:math' as math;
 import '../theme.dart';
+import '../storage.dart';
 import '../widgets/glass_widgets.dart';
 import 'add_habit.dart';
 import 'mood_tracker.dart';
@@ -13,8 +14,10 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   late ConfettiController _confettiCtrl;
+  late AnimationController _headerCtrl;
+  late AnimationController _listCtrl;
 
   String _statusFilter = 'All';
   String _timeFilter = 'All';
@@ -31,6 +34,7 @@ class _HomeScreenState extends State<HomeScreen> {
       'goal': 2.5,
       'unit': 'L',
       'time': 'Morning',
+      'locked': 0.0,
     },
     {
       'name': 'Exercise 30 min',
@@ -43,6 +47,7 @@ class _HomeScreenState extends State<HomeScreen> {
       'goal': 30.0,
       'unit': 'min',
       'time': 'Morning',
+      'locked': 0.0,
     },
     {
       'name': 'Read 20 minutes',
@@ -55,6 +60,7 @@ class _HomeScreenState extends State<HomeScreen> {
       'goal': 20.0,
       'unit': 'min',
       'time': 'Afternoon',
+      'locked': 0.0,
     },
     {
       'name': 'Meditate 10 min',
@@ -67,6 +73,7 @@ class _HomeScreenState extends State<HomeScreen> {
       'goal': 10.0,
       'unit': 'min',
       'time': 'Evening',
+      'locked': 0.0,
     },
     {
       'name': 'Sleep by 11 PM',
@@ -79,6 +86,7 @@ class _HomeScreenState extends State<HomeScreen> {
       'goal': 1.0,
       'unit': 'done',
       'time': 'Evening',
+      'locked': 0.0,
     },
   ];
 
@@ -88,13 +96,44 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _confettiCtrl = ConfettiController(duration: const Duration(seconds: 2));
+    _headerCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 600),
+    );
+    _listCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    );
+    _loadHabits();
+    Future.delayed(const Duration(milliseconds: 100), () {
+      if (mounted) {
+        _headerCtrl.forward();
+        Future.delayed(const Duration(milliseconds: 250), () {
+          if (mounted) _listCtrl.forward();
+        });
+      }
+    });
   }
 
   @override
   void dispose() {
     _confettiCtrl.dispose();
+    _headerCtrl.dispose();
+    _listCtrl.dispose();
     super.dispose();
   }
+
+  void _loadHabits() {
+    final saved = HabifyStorage().loadHabits();
+    if (saved.isNotEmpty) {
+      setState(() {
+        _habits.clear();
+        _habits.addAll(saved);
+      });
+    }
+  }
+
+  void _saveHabits() => HabifyStorage().saveHabits(_habits);
 
   List<Map<String, dynamic>> get _filtered => _habits.where((h) {
     if (h['hidden'] == true) return false;
@@ -107,17 +146,15 @@ class _HomeScreenState extends State<HomeScreen> {
     return true;
   }).toList();
 
-  void _onDrag(int index, double dx, double w, double velocity) {
-    final i = _habits.indexOf(_filtered[index]);
-    final prog = (dx / w).clamp(0.0, 1.0);
-    final locked = _habits[i]['locked'] as double? ?? 0.0;
-    // Allow drag in both directions but never below locked checkpoint
-    final newProg = prog < locked ? locked : prog;
+  void _onDrag(int filteredIdx, double dx, double w, double velocity) {
+    final habit = _filtered[filteredIdx];
+    final i = _habits.indexOf(habit);
+    if (i < 0) return;
+    final locked = (_habits[i]['locked'] as num?)?.toDouble() ?? 0.0;
+    final prog = (dx / w).clamp(locked, 1.0);
     final wasDone = _habits[i]['done'] as bool;
-    setState(() {
-      _habits[i]['progress'] = newProg;
-    });
-    if (!wasDone && (velocity > 800 || newProg >= 0.98)) {
+    setState(() => _habits[i]['progress'] = prog);
+    if (!wasDone && (velocity > 800 || prog >= 0.98)) {
       setState(() {
         _habits[i]['done'] = true;
         _habits[i]['progress'] = 1.0;
@@ -125,61 +162,69 @@ class _HomeScreenState extends State<HomeScreen> {
       });
       SoundEngine().complete();
       _confettiCtrl.play();
+      _saveHabits();
     }
   }
 
-  void _saveDragCheckpoint(int index) {
-    final i = _habits.indexOf(_filtered[index]);
-    final prog = _habits[i]['progress'] as double;
-    setState(() {
-      _habits[i]['locked'] = prog;
-    });
+  void _saveCheckpoint(int filteredIdx) {
+    final habit = _filtered[filteredIdx];
+    final i = _habits.indexOf(habit);
+    if (i < 0) return;
+    final prog = (_habits[i]['progress'] as num).toDouble();
+    setState(() => _habits[i]['locked'] = prog);
+    _saveHabits();
   }
 
-  void _skipHabit(int originalIndex) {
+  void _skipHabit(int origIdx) {
     setState(() {
-      _habits[originalIndex]['done'] = true;
-      _habits[originalIndex]['progress'] = 1.0;
-      _habits[originalIndex]['skipped'] = true;
+      _habits[origIdx]['done'] = true;
+      _habits[origIdx]['progress'] = 1.0;
+      _habits[origIdx]['skipped'] = true;
     });
     SoundEngine().tap();
+    _saveHabits();
   }
 
-  void _hideHabit(int originalIndex) {
-    setState(() {
-      _habits[originalIndex]['hidden'] = true;
-    });
+  void _hideHabit(int origIdx) {
+    setState(() => _habits[origIdx]['hidden'] = true);
     SoundEngine().tap();
+    _saveHabits();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('${_habits[originalIndex]['name']} hidden for today'),
+        content: Text('${_habits[origIdx]['name']} hidden for today'),
         backgroundColor: HabifyTheme().accent,
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         action: SnackBarAction(
           label: 'Undo',
           textColor: Colors.white,
-          onPressed: () =>
-              setState(() => _habits[originalIndex]['hidden'] = false),
+          onPressed: () {
+            setState(() => _habits[origIdx]['hidden'] = false);
+            _saveHabits();
+          },
         ),
       ),
     );
   }
 
-  void _updateHabit(int originalIndex, double progress, bool done) {
+  void _updateHabit(int origIdx, double progress, bool done) {
     setState(() {
-      _habits[originalIndex]['progress'] = progress;
-      _habits[originalIndex]['done'] = done;
+      _habits[origIdx]['progress'] = progress;
+      _habits[origIdx]['done'] = done;
+      final locked = (_habits[origIdx]['locked'] as num?)?.toDouble() ?? 0.0;
+      if (progress > locked) _habits[origIdx]['locked'] = progress;
     });
     if (done) _confettiCtrl.play();
+    _saveHabits();
   }
 
   String _progressLabel(Map h) {
-    final p = h['progress'] as double;
-    final goal = h['goal'] as double;
+    final p = (h['progress'] as num).toDouble();
+    final goal = (h['goal'] as num).toDouble();
     final unit = h['unit'] as String;
     if (unit == 'done') return (h['done'] as bool) ? 'Done ✓' : '0/1';
-    return '${(p * goal).toStringAsFixed(unit == 'L' ? 1 : 0)}/$goal$unit';
+    final val = p * goal;
+    return '${unit == 'L' ? val.toStringAsFixed(1) : val.toStringAsFixed(0)}/$goal$unit';
   }
 
   @override
@@ -200,167 +245,244 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Column(
               children: [
                 // ── Header ──────────────────────────────────────────
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                  child: Row(
-                    children: [
-                      Text(
-                        'Today',
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                          color: th.textPri(dark),
-                        ),
-                      ),
-                      const Spacer(),
-                      Text(
-                        '$done/$total',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: th.textSec(dark),
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      GlassBox(
-                        child: const Text('😊', style: TextStyle(fontSize: 20)),
-                      ),
-                    ],
+                FadeTransition(
+                  opacity: CurvedAnimation(
+                    parent: _headerCtrl,
+                    curve: Curves.easeOut,
                   ),
-                ),
-
-                // ── Week strip ───────────────────────────────────────
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: List.generate(7, (i) {
-                      final day = now.subtract(
-                        Duration(days: now.weekday - 1 - i),
-                      );
-                      final isToday = day.day == now.day;
-                      return Column(
-                        children: [
-                          Text(
-                            _weekDays[i],
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: th.textSec(dark),
-                              fontWeight: FontWeight.w500,
-                            ),
+                  child: SlideTransition(
+                    position:
+                        Tween<Offset>(
+                          begin: const Offset(0, -0.3),
+                          end: Offset.zero,
+                        ).animate(
+                          CurvedAnimation(
+                            parent: _headerCtrl,
+                            curve: Curves.easeOutCubic,
                           ),
-                          const SizedBox(height: 5),
-                          AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            width: 34,
-                            height: 34,
-                            decoration: BoxDecoration(
-                              color: isToday
-                                  ? accent.withOpacity(0.15)
-                                  : Colors.transparent,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: isToday
-                                    ? accent
-                                    : accent.withOpacity(0.2),
-                                width: 1.5,
-                              ),
-                            ),
-                            child: Center(
-                              child: Text(
-                                '${day.day}',
+                        ),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                      child: Row(
+                        children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Today',
                                 style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: isToday ? accent : th.textSec(dark),
+                                  fontSize: 26,
+                                  fontWeight: FontWeight.w900,
+                                  color: th.textPri(dark),
+                                  letterSpacing: -0.5,
+                                ),
+                              ),
+                              Text(
+                                _formatDate(now),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: th.textSec(dark),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const Spacer(),
+                          // Mini progress ring
+                          SizedBox(
+                            width: 46,
+                            height: 46,
+                            child: CustomPaint(
+                              painter: _MiniRing(
+                                progress: total > 0 ? done / total : 0,
+                                color: accent,
+                              ),
+                              child: Center(
+                                child: Text(
+                                  '$done/$total',
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w700,
+                                    color: accent,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
+                          const SizedBox(width: 10),
+                          GlassBox(
+                            child: const Text(
+                              '😊',
+                              style: TextStyle(fontSize: 20),
+                            ),
+                          ),
                         ],
-                      );
-                    }),
+                      ),
+                    ),
+                  ),
+                ),
+
+                // ── Week strip ───────────────────────────────────────
+                FadeTransition(
+                  opacity: CurvedAnimation(
+                    parent: _headerCtrl,
+                    curve: Curves.easeOut,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: List.generate(7, (i) {
+                        final day = now.subtract(
+                          Duration(days: now.weekday - 1 - i),
+                        );
+                        final isToday =
+                            day.day == now.day && day.month == now.month;
+                        return TweenAnimationBuilder<double>(
+                          tween: Tween(begin: 0.0, end: 1.0),
+                          duration: Duration(milliseconds: 300 + i * 50),
+                          curve: Curves.easeOutBack,
+                          builder: (_, v, child) =>
+                              Transform.scale(scale: v, child: child),
+                          child: Column(
+                            children: [
+                              Text(
+                                _weekDays[i],
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: isToday ? accent : th.textSec(dark),
+                                  fontWeight: isToday
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                              const SizedBox(height: 5),
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 300),
+                                width: 34,
+                                height: 34,
+                                decoration: BoxDecoration(
+                                  color: isToday
+                                      ? accent.withOpacity(0.15)
+                                      : Colors.transparent,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: isToday
+                                        ? accent
+                                        : accent.withOpacity(0.2),
+                                    width: isToday ? 2.0 : 1.0,
+                                  ),
+                                ),
+                                child: Center(
+                                  child: Text(
+                                    '${day.day}',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: isToday
+                                          ? accent
+                                          : th.textSec(dark),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                    ),
                   ),
                 ),
 
                 const SizedBox(height: 14),
 
                 // ── Filters ──────────────────────────────────────────
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Text(
-                            'Status ',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: th.textSec(dark),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          ...['All', 'Unmet', 'Met'].map(
-                            (s) => Padding(
-                              padding: const EdgeInsets.only(right: 6),
-                              child: HabifyFilterChip(
-                                label: s,
-                                active: _statusFilter == s,
-                                accent: accent,
-                                onTap: () => setState(() => _statusFilter = s),
+                FadeTransition(
+                  opacity: CurvedAnimation(
+                    parent: _headerCtrl,
+                    curve: Curves.easeOut,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              'Status ',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: th.textSec(dark),
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Text(
-                            'Time   ',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: th.textSec(dark),
+                            const SizedBox(width: 6),
+                            ...['All', 'Unmet', 'Met'].map(
+                              (s) => Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: HabifyFilterChip(
+                                  label: s,
+                                  active: _statusFilter == s,
+                                  accent: accent,
+                                  onTap: () {
+                                    SoundEngine().tap();
+                                    setState(() => _statusFilter = s);
+                                  },
+                                ),
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: Row(
-                                children:
-                                    [
-                                          'All',
-                                          'Now',
-                                          'Morning',
-                                          'Afternoon',
-                                          'Evening',
-                                        ]
-                                        .map(
-                                          (s) => Padding(
-                                            padding: const EdgeInsets.only(
-                                              right: 6,
-                                            ),
-                                            child: HabifyFilterChip(
-                                              label: s,
-                                              active: _timeFilter == s,
-                                              accent: accent,
-                                              onTap: () => setState(
-                                                () => _timeFilter = s,
+                          ],
+                        ),
+                        const SizedBox(height: 7),
+                        Row(
+                          children: [
+                            Text(
+                              'Time   ',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: th.textSec(dark),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(
+                                  children:
+                                      [
+                                            'All',
+                                            'Now',
+                                            'Morning',
+                                            'Afternoon',
+                                            'Evening',
+                                          ]
+                                          .map(
+                                            (s) => Padding(
+                                              padding: const EdgeInsets.only(
+                                                right: 6,
+                                              ),
+                                              child: HabifyFilterChip(
+                                                label: s,
+                                                active: _timeFilter == s,
+                                                accent: accent,
+                                                onTap: () {
+                                                  SoundEngine().tap();
+                                                  setState(
+                                                    () => _timeFilter = s,
+                                                  );
+                                                },
                                               ),
                                             ),
-                                          ),
-                                        )
-                                        .toList(),
+                                          )
+                                          .toList(),
+                                ),
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                    ],
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
 
@@ -369,81 +491,88 @@ class _HomeScreenState extends State<HomeScreen> {
                 // ── Habit list ───────────────────────────────────────
                 Expanded(
                   child: filtered.isEmpty
-                      ? Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Text('🎉', style: TextStyle(fontSize: 48)),
-                              const SizedBox(height: 12),
-                              Text(
-                                _statusFilter == 'Unmet' && done == total
-                                    ? 'All habits complete! 🎉'
-                                    : 'No habits for this filter',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  color: th.textSec(dark),
+                      ? _emptyState(dark, th, done, total)
+                      : AnimatedBuilder(
+                          animation: _listCtrl,
+                          builder: (_, __) => ListView.builder(
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            itemCount: filtered.length,
+                            itemBuilder: (ctx, i) {
+                              final delay = (i * 0.12).clamp(0.0, 0.6);
+                              final itemCurve = CurvedAnimation(
+                                parent: _listCtrl,
+                                curve: Interval(
+                                  delay,
+                                  (delay + 0.5).clamp(0.0, 1.0),
+                                  curve: Curves.easeOutCubic,
                                 ),
-                              ),
-                            ],
-                          ),
-                        )
-                      : ListView.builder(
-                          padding: const EdgeInsets.symmetric(horizontal: 20),
-                          itemCount: filtered.length,
-                          itemBuilder: (ctx, i) {
-                            final habit = filtered[i];
-                            final originalIndex = _habits.indexOf(habit);
-                            return _HabitCard(
-                              habit: habit,
-                              label: _progressLabel(habit),
-                              onDrag: (dx, w, vel) => _onDrag(i, dx, w, vel),
-                              onRelease: (prog) => _saveDragCheckpoint(i),
-                              onSkip: () => _skipHabit(originalIndex),
-                              onHide: () => _hideHabit(originalIndex),
-                              onTap: () {
-                                SoundEngine().tap();
-                                Navigator.push(
-                                  context,
-                                  PageRouteBuilder(
-                                    pageBuilder: (_, __, ___) =>
-                                        HabitDetailPage(
-                                          habit: habit,
-                                          onUpdate: (progress, done) =>
-                                              _updateHabit(
-                                                originalIndex,
-                                                progress,
-                                                done,
+                              );
+                              final habit = filtered[i];
+                              final origIdx = _habits.indexOf(habit);
+                              return FadeTransition(
+                                opacity: itemCurve,
+                                child: SlideTransition(
+                                  position: Tween<Offset>(
+                                    begin: const Offset(0, 0.3),
+                                    end: Offset.zero,
+                                  ).animate(itemCurve),
+                                  child: _HabitCard(
+                                    habit: habit,
+                                    label: _progressLabel(habit),
+                                    onDrag: (dx, w, vel) =>
+                                        _onDrag(i, dx, w, vel),
+                                    onRelease: (_) => _saveCheckpoint(i),
+                                    onSkip: () => _skipHabit(origIdx),
+                                    onHide: () => _hideHabit(origIdx),
+                                    onTap: () {
+                                      SoundEngine().tap();
+                                      Navigator.push(
+                                        context,
+                                        PageRouteBuilder(
+                                          pageBuilder: (_, __, ___) =>
+                                              HabitDetailPage(
+                                                habit: habit,
+                                                onUpdate: (p, d) =>
+                                                    _updateHabit(origIdx, p, d),
                                               ),
-                                        ),
-                                    transitionsBuilder: (_, anim, __, child) =>
-                                        SlideTransition(
-                                          position:
-                                              Tween<Offset>(
-                                                begin: const Offset(0, 1),
-                                                end: Offset.zero,
-                                              ).animate(
-                                                CurvedAnimation(
-                                                  parent: anim,
-                                                  curve: Curves.easeOutCubic,
-                                                ),
+                                          transitionsBuilder:
+                                              (
+                                                _,
+                                                a,
+                                                __,
+                                                child,
+                                              ) => SlideTransition(
+                                                position:
+                                                    Tween<Offset>(
+                                                      begin: const Offset(0, 1),
+                                                      end: Offset.zero,
+                                                    ).animate(
+                                                      CurvedAnimation(
+                                                        parent: a,
+                                                        curve:
+                                                            Curves.easeOutCubic,
+                                                      ),
+                                                    ),
+                                                child: child,
                                               ),
-                                          child: child,
+                                          transitionDuration: const Duration(
+                                            milliseconds: 380,
+                                          ),
                                         ),
-                                    transitionDuration: const Duration(
-                                      milliseconds: 350,
-                                    ),
+                                      );
+                                    },
                                   ),
-                                );
-                              },
-                            );
-                          },
+                                ),
+                              );
+                            },
+                          ),
                         ),
                 ),
               ],
             ),
           ),
 
-          // ── Confetti ─────────────────────────────────────────
+          // ── Confetti ──────────────────────────────────────────
           Align(
             alignment: Alignment.topCenter,
             child: ConfettiWidget(
@@ -462,77 +591,259 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
-      floatingActionButton: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // 💡 AI / Mood button
-          FloatingActionButton.small(
-            heroTag: 'ai',
-            onPressed: () {
-              SoundEngine().tap();
-              Navigator.push(
-                context,
-                PageRouteBuilder(
-                  pageBuilder: (_, __, ___) => const MoodTrackerPage(),
-                  transitionsBuilder: (_, anim, __, child) => FadeTransition(
-                    opacity: CurvedAnimation(
-                      parent: anim,
-                      curve: Curves.easeOut,
+
+      floatingActionButton: FadeTransition(
+        opacity: CurvedAnimation(parent: _headerCtrl, curve: Curves.easeOut),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Mood FAB
+            _MoodFAB(
+              onTap: () {
+                SoundEngine().tap();
+                Navigator.push(
+                  context,
+                  PageRouteBuilder(
+                    pageBuilder: (_, __, ___) => const MoodTrackerPage(),
+                    transitionsBuilder: (_, anim, __, child) => FadeTransition(
+                      opacity: CurvedAnimation(
+                        parent: anim,
+                        curve: Curves.easeOut,
+                      ),
+                      child: child,
                     ),
-                    child: child,
+                    transitionDuration: const Duration(milliseconds: 400),
                   ),
-                  transitionDuration: const Duration(milliseconds: 400),
-                ),
-              );
-            },
-            backgroundColor: const Color(0xFFFFB347).withOpacity(0.9),
-            child: const Text('💡', style: TextStyle(fontSize: 18)),
-          ),
-          const SizedBox(height: 8),
-          // + Add habit button
-          FloatingActionButton(
-            heroTag: 'add',
-            onPressed: () {
-              SoundEngine().tap();
-              Navigator.push(
-                context,
-                PageRouteBuilder(
-                  pageBuilder: (_, __, ___) => AddHabitPage(
-                    onSave: (habit) {
-                      setState(() => _habits.add(habit));
-                    },
-                  ),
-                  transitionsBuilder: (_, anim, __, child) => SlideTransition(
-                    position:
-                        Tween<Offset>(
-                          begin: const Offset(0, 1),
-                          end: Offset.zero,
-                        ).animate(
-                          CurvedAnimation(
-                            parent: anim,
-                            curve: Curves.easeOutCubic,
+                );
+              },
+            ),
+            const SizedBox(height: 8),
+            // Add FAB
+            FloatingActionButton(
+              heroTag: 'add',
+              onPressed: () {
+                SoundEngine().tap();
+                Navigator.push(
+                  context,
+                  PageRouteBuilder(
+                    pageBuilder: (_, __, ___) => AddHabitPage(
+                      onSave: (h) {
+                        setState(() => _habits.add(h));
+                        _saveHabits();
+                      },
+                    ),
+                    transitionsBuilder: (_, anim, __, child) => SlideTransition(
+                      position:
+                          Tween<Offset>(
+                            begin: const Offset(0, 1),
+                            end: Offset.zero,
+                          ).animate(
+                            CurvedAnimation(
+                              parent: anim,
+                              curve: Curves.easeOutCubic,
+                            ),
                           ),
-                        ),
-                    child: child,
+                      child: child,
+                    ),
+                    transitionDuration: const Duration(milliseconds: 380),
                   ),
-                  transitionDuration: const Duration(milliseconds: 350),
-                ),
-              );
-            },
-            backgroundColor: accent.withOpacity(0.9),
-            child: const Icon(Icons.add_rounded, color: Colors.white, size: 28),
+                );
+              },
+              backgroundColor: accent,
+              child: const Icon(
+                Icons.add_rounded,
+                color: Colors.white,
+                size: 28,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _emptyState(bool dark, HabifyTheme th, int done, int total) => Center(
+    child: Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0.0, end: 1.0),
+          duration: const Duration(milliseconds: 600),
+          curve: Curves.elasticOut,
+          builder: (_, v, __) => Transform.scale(
+            scale: v,
+            child: const Text('🎉', style: TextStyle(fontSize: 56)),
           ),
-        ],
+        ),
+        const SizedBox(height: 16),
+        Text(
+          _statusFilter == 'Unmet' && done == total
+              ? 'All habits complete! 🎉'
+              : 'No habits for this filter',
+          style: TextStyle(
+            fontSize: 16,
+            color: th.textSec(dark),
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  String _formatDate(DateTime d) {
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    const days = [
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday',
+    ];
+    return '${days[d.weekday - 1]}, ${months[d.month - 1]} ${d.day}';
+  }
+}
+
+// ── Mood FAB ─────────────────────────────────────────────────────
+class _MoodFAB extends StatefulWidget {
+  final VoidCallback onTap;
+  const _MoodFAB({required this.onTap});
+  @override
+  State<_MoodFAB> createState() => _MoodFABState();
+}
+
+class _MoodFABState extends State<_MoodFAB>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _c;
+  late Animation<double> _s;
+
+  @override
+  void initState() {
+    super.initState();
+    _c = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 120),
+    );
+    _s = Tween<double>(
+      begin: 1.0,
+      end: 0.88,
+    ).animate(CurvedAnimation(parent: _c, curve: Curves.easeInOut));
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTapDown: (_) => _c.forward(),
+      onTapUp: (_) {
+        _c.reverse();
+        widget.onTap();
+      },
+      onTapCancel: () => _c.reverse(),
+      child: ScaleTransition(
+        scale: _s,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFB347).withOpacity(0.9),
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFFFFB347).withOpacity(0.35),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: const Center(
+                child: Text('😊', style: TextStyle(fontSize: 20)),
+              ),
+            ),
+            const SizedBox(height: 2),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFB347).withOpacity(0.15),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Text(
+                'Mood',
+                style: TextStyle(
+                  fontSize: 9,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFFFFB347),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
+// ── Mini Ring Painter ─────────────────────────────────────────────
+class _MiniRing extends CustomPainter {
+  final double progress;
+  final Color color;
+  const _MiniRing({required this.progress, required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = Offset(size.width / 2, size.height / 2);
+    final r = size.width / 2 - 3;
+    canvas.drawCircle(
+      c,
+      r,
+      Paint()
+        ..color = color.withOpacity(0.15)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3,
+    );
+    if (progress > 0) {
+      canvas.drawArc(
+        Rect.fromCircle(center: c, radius: r),
+        -math.pi / 2,
+        2 * math.pi * progress,
+        false,
+        Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_MiniRing o) => o.progress != progress;
+}
+
 // ════════════════════════════════════════════════════════════════
-// HABIT CARD — drag only, tap opens detail
-// ════════════════════════════════════════════════════════════════
-// ════════════════════════════════════════════════════════════════
-// HABIT CARD — one-way drag, stick on release, swipe left = actions
+// HABIT CARD
 // ════════════════════════════════════════════════════════════════
 class _HabitCard extends StatefulWidget {
   final Map<String, dynamic> habit;
@@ -566,15 +877,15 @@ class _HabitCardState extends State<_HabitCard>
   late AnimationController _glowCtrl;
   late Animation<double> _glowAnim;
 
-  static const double _actionWidth = 260.0;
+  static const double _actionWidth = 268.0;
 
   @override
   void initState() {
     super.initState();
-    _lockedProgress = widget.habit['locked'] as double? ?? 0.0;
+    _lockedProgress = (widget.habit['locked'] as num?)?.toDouble() ?? 0.0;
     _glowCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 600),
+      duration: const Duration(milliseconds: 800),
     );
     _glowAnim = Tween<double>(
       begin: 0.0,
@@ -591,8 +902,7 @@ class _HabitCardState extends State<_HabitCard>
   @override
   void didUpdateWidget(_HabitCard old) {
     super.didUpdateWidget(old);
-    // Sync locked from habit data (updated after drag release or detail page)
-    _lockedProgress = widget.habit['locked'] as double? ?? 0.0;
+    _lockedProgress = (widget.habit['locked'] as num?)?.toDouble() ?? 0.0;
     if (widget.habit['done'] == true && old.habit['done'] == false) {
       _glowCtrl.forward(from: 0);
     }
@@ -601,342 +911,381 @@ class _HabitCardState extends State<_HabitCard>
     }
   }
 
-  void _closeActions() => setState(() {
-    _swipeOffset = 0;
-    _actionsVisible = false;
-  });
+  // Smooth close animation without a second controller
+  void _animateClose() {
+    if (!mounted) return;
+    final start = _swipeOffset;
+    const steps = 8;
+    for (int i = 1; i <= steps; i++) {
+      Future.delayed(Duration(milliseconds: i * 18), () {
+        if (mounted)
+          setState(() {
+            _swipeOffset = start * (1.0 - i / steps);
+            if (i == steps) {
+              _swipeOffset = 0;
+              _actionsVisible = false;
+            }
+          });
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final h = widget.habit;
-    final prog = (h['progress'] as double).clamp(0.0, 1.0);
-    final done = h['done'] as bool;
+    final prog = ((h['progress'] as num?)?.toDouble() ?? 0.0).clamp(0.0, 1.0);
+    final done = h['done'] as bool? ?? false;
     final col = h['color'] as Color;
     final dark = HabifyTheme().isDarkContext(context);
     final th = HabifyTheme();
-    final w = MediaQuery.of(context).size.width - 40;
+    final cardW = MediaQuery.of(context).size.width - 40.0;
 
-    return SizedBox(
-      height: 74,
-      child: Stack(
-        children: [
-          // ── Action buttons behind card ────────────────────────
-          Positioned.fill(
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                _ActionBtn(
-                  icon: Icons.add_circle_outline_rounded,
-                  label: 'Log',
-                  color: const Color(0xFF52C9A0),
-                  onTap: () {
-                    _closeActions();
-                    widget.onTap();
-                  },
-                ),
-                _ActionBtn(
-                  icon: Icons.skip_next_rounded,
-                  label: 'Skip',
-                  color: const Color(0xFFFFB347),
-                  onTap: () {
-                    _closeActions();
-                    widget.onSkip();
-                  },
-                ),
-                _ActionBtn(
-                  icon: Icons.visibility_off_outlined,
-                  label: 'Hide',
-                  color: const Color(0xFF45B7D1),
-                  onTap: () {
-                    _closeActions();
-                    widget.onHide();
-                  },
-                ),
-                _ActionBtn(
-                  icon: Icons.refresh_rounded,
-                  label: 'Reset',
-                  color: const Color(0xFFB19CD9),
-                  onTap: () {
-                    _closeActions();
-                    setState(() => _lockedProgress = 0);
-                    widget.onDrag(0, 1, 0);
-                    widget.onRelease(0);
-                  },
-                ),
-              ],
+    return GestureDetector(
+      // Tap anywhere to close actions or open detail
+      onTap: () {
+        if (_actionsVisible) {
+          _animateClose();
+          return;
+        }
+        if (!_isDragging && _dragTotalDx < 8) widget.onTap();
+      },
+      child: SizedBox(
+        height: 74,
+        child: Stack(
+          children: [
+            // ── Action buttons ─────────────────────────────────
+            Positioned.fill(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  _ActionBtn(
+                    icon: Icons.add_circle_outline_rounded,
+                    label: 'Log',
+                    color: const Color(0xFF52C9A0),
+                    onTap: () {
+                      _animateClose();
+                      widget.onTap();
+                    },
+                  ),
+                  _ActionBtn(
+                    icon: Icons.skip_next_rounded,
+                    label: 'Skip',
+                    color: const Color(0xFFFFB347),
+                    onTap: () {
+                      _animateClose();
+                      widget.onSkip();
+                    },
+                  ),
+                  _ActionBtn(
+                    icon: Icons.visibility_off_outlined,
+                    label: 'Hide',
+                    color: const Color(0xFF45B7D1),
+                    onTap: () {
+                      _animateClose();
+                      widget.onHide();
+                    },
+                  ),
+                  _ActionBtn(
+                    icon: Icons.refresh_rounded,
+                    label: 'Reset',
+                    color: const Color(0xFFB19CD9),
+                    onTap: () {
+                      _animateClose();
+                      setState(() => _lockedProgress = 0);
+                      widget.onDrag(0, 1, 0);
+                      widget.onRelease(0);
+                    },
+                  ),
+                ],
+              ),
             ),
-          ),
 
-          // ── Main card ─────────────────────────────────────────
-          AnimatedBuilder(
-            animation: _glowAnim,
-            builder: (_, __) => Transform.translate(
-              offset: Offset(_swipeOffset, 0),
-              child: GestureDetector(
-                onTap: () {
-                  if (_actionsVisible) {
-                    _closeActions();
-                    return;
-                  }
-                  if (!_isDragging && _dragTotalDx < 8) widget.onTap();
-                },
-                onHorizontalDragStart: (d) {
-                  _isDragging = true;
-                  _dragTotalDx = 0;
-                  SoundEngine().swipe();
-                },
-                onHorizontalDragUpdate: (d) {
-                  _dragTotalDx += d.delta.dx.abs();
+            // ── Main card ──────────────────────────────────────
+            AnimatedBuilder(
+              animation: _glowAnim,
+              builder: (_, __) => Transform.translate(
+                offset: Offset(_swipeOffset, 0),
+                child: GestureDetector(
+                  onHorizontalDragStart: (d) {
+                    _isDragging = true;
+                    _dragTotalDx = 0;
+                    SoundEngine().swipe();
+                  },
+                  onHorizontalDragUpdate: (d) {
+                    _dragTotalDx += d.delta.dx.abs();
 
-                  if (d.delta.dx > 0 && _actionsVisible) {
-                    // Close actions when dragging right
-                    setState(() {
-                      _swipeOffset = 0;
-                      _actionsVisible = false;
-                    });
-                    return;
-                  }
-
-                  if (d.delta.dx < 0 && prog <= _lockedProgress + 0.01) {
-                    // Swipe left to reveal actions (only when at/near checkpoint)
-                    if (!done) {
-                      final newOffset = (_swipeOffset + d.delta.dx).clamp(
-                        -_actionWidth,
-                        0.0,
-                      );
-                      setState(() {
-                        _swipeOffset = newOffset;
-                        _actionsVisible = newOffset < -20;
-                      });
-                    }
-                    return;
-                  }
-
-                  // Drag to adjust progress (both directions, clamped to locked)
-                  final cardW = w;
-                  final curDx = prog * cardW;
-                  final newDx = (curDx + d.delta.dx).clamp(
-                    _lockedProgress * cardW,
-                    cardW,
-                  );
-                  widget.onDrag(newDx, cardW, 0);
-                },
-                onHorizontalDragEnd: (d) {
-                  final vel = d.velocity.pixelsPerSecond.dx;
-                  final cardW = w;
-
-                  if (_swipeOffset < -20) {
-                    // Snap actions open or closed
-                    if (_swipeOffset < -_actionWidth / 2) {
-                      setState(() {
-                        _swipeOffset = -_actionWidth;
-                        _actionsVisible = true;
-                      });
+                    if (d.delta.dx > 0) {
+                      // RIGHT — close actions or advance progress
+                      if (_actionsVisible) {
+                        _animateClose();
+                        return;
+                      }
+                      if (!done) {
+                        final newDx = (prog * cardW + d.delta.dx).clamp(
+                          _lockedProgress * cardW,
+                          cardW,
+                        );
+                        widget.onDrag(newDx, cardW, 0);
+                      }
                     } else {
-                      setState(() {
-                        _swipeOffset = 0;
-                        _actionsVisible = false;
-                      });
+                      // LEFT — reveal actions or pull back to checkpoint
+                      final atCheckpoint =
+                          (prog - _lockedProgress).abs() < 0.04;
+                      if (atCheckpoint && !done) {
+                        final newOff = (_swipeOffset + d.delta.dx).clamp(
+                          -_actionWidth,
+                          0.0,
+                        );
+                        setState(() {
+                          _swipeOffset = newOff;
+                          _actionsVisible = newOff < -30;
+                        });
+                      } else if (!done) {
+                        // Pull back toward checkpoint
+                        final newDx = (prog * cardW + d.delta.dx).clamp(
+                          _lockedProgress * cardW,
+                          cardW,
+                        );
+                        widget.onDrag(newDx, cardW, 0);
+                      }
                     }
-                  } else {
-                    // Save checkpoint on release
-                    widget.onRelease(prog);
-                    setState(() => _lockedProgress = prog);
+                  },
+                  onHorizontalDragEnd: (d) {
+                    final vel = d.velocity.pixelsPerSecond.dx;
 
-                    // Fast swipe = instant complete
-                    if (vel > 800) {
-                      widget.onDrag(cardW, cardW, vel);
-                      widget.onRelease(1.0);
-                      setState(() => _lockedProgress = 1.0);
+                    if (_swipeOffset < -30) {
+                      // Snap open or closed
+                      if (_swipeOffset < -_actionWidth / 2) {
+                        setState(() {
+                          _swipeOffset = -_actionWidth;
+                          _actionsVisible = true;
+                        });
+                      } else {
+                        _animateClose();
+                      }
+                    } else {
+                      // Save checkpoint
+                      widget.onRelease(prog);
+                      setState(() => _lockedProgress = prog);
+                      // Fast swipe complete
+                      if (vel > 800) {
+                        widget.onDrag(cardW, cardW, vel);
+                        widget.onRelease(1.0);
+                        setState(() => _lockedProgress = 1.0);
+                      }
                     }
-                  }
 
-                  Future.delayed(const Duration(milliseconds: 100), () {
-                    if (mounted)
-                      setState(() {
-                        _isDragging = false;
-                        _dragTotalDx = 0;
-                      });
-                  });
-                },
+                    Future.delayed(const Duration(milliseconds: 80), () {
+                      if (mounted)
+                        setState(() {
+                          _isDragging = false;
+                          _dragTotalDx = 0;
+                        });
+                    });
+                  },
 
-                child: Container(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(18),
-                    child: BackdropFilter(
-                      filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                      child: Container(
-                        height: 62,
-                        decoration: BoxDecoration(
-                          color: done ? col.withOpacity(0.18) : th.cardBg(dark),
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 300),
+                    margin: const EdgeInsets.only(bottom: 12),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(18),
+                      child: BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                        child: Container(
+                          height: 62,
+                          decoration: BoxDecoration(
                             color: done
-                                ? col.withOpacity(0.5)
-                                : th.glassBorder(dark),
-                            width: done ? 1.5 : 1,
+                                ? col.withOpacity(0.18)
+                                : th.cardBg(dark),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: done
+                                  ? col.withOpacity(0.5)
+                                  : th.glassBorder(dark),
+                              width: done ? 1.5 : 1.0,
+                            ),
+                            boxShadow: done
+                                ? [
+                                    BoxShadow(
+                                      color: col.withOpacity(
+                                        0.22 * _glowAnim.value,
+                                      ),
+                                      blurRadius: 18,
+                                      spreadRadius: 1,
+                                    ),
+                                  ]
+                                : [
+                                    BoxShadow(
+                                      color: Colors.black.withOpacity(0.04),
+                                      blurRadius: 10,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
                           ),
-                          boxShadow: done
-                              ? [
-                                  BoxShadow(
-                                    color: col.withOpacity(
-                                      0.25 * _glowAnim.value,
-                                    ),
-                                    blurRadius: 20,
-                                    spreadRadius: 2,
-                                  ),
-                                ]
-                              : [
-                                  BoxShadow(
-                                    color: Colors.black.withOpacity(0.05),
-                                    blurRadius: 10,
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ],
-                        ),
-                        child: Stack(
-                          children: [
-                            // ── Gradient progress fill ──────────────
-                            if (prog > 0)
-                              Positioned.fill(
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(18),
-                                  child: FractionallySizedBox(
-                                    alignment: Alignment.centerLeft,
-                                    widthFactor: prog,
-                                    child: Container(
-                                      decoration: BoxDecoration(
-                                        // Lighter left → darker right
-                                        gradient: LinearGradient(
-                                          stops: const [0.0, 0.5, 1.0],
-                                          colors: [
-                                            col.withOpacity(done ? 0.15 : 0.12),
-                                            col.withOpacity(done ? 0.35 : 0.28),
-                                            col.withOpacity(done ? 0.65 : 0.55),
-                                          ],
+                          child: Stack(
+                            children: [
+                              // Progress fill — lighter left → darker right
+                              if (prog > 0)
+                                Positioned.fill(
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(18),
+                                    child: FractionallySizedBox(
+                                      alignment: Alignment.centerLeft,
+                                      widthFactor: prog,
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          gradient: LinearGradient(
+                                            stops: const [0.0, 0.5, 1.0],
+                                            colors: [
+                                              col.withOpacity(0.08),
+                                              col.withOpacity(
+                                                done ? 0.30 : 0.22,
+                                              ),
+                                              col.withOpacity(
+                                                done ? 0.56 : 0.46,
+                                              ),
+                                            ],
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
                                 ),
-                              ),
 
-                            // ── Checkpoint lock line ────────────────
-                            if (_lockedProgress > 0.02 &&
-                                _lockedProgress < 0.98 &&
-                                !done)
-                              Positioned(
-                                left: (_lockedProgress * w).clamp(0, w - 2),
-                                top: 8,
-                                bottom: 8,
-                                child: Container(
-                                  width: 2.5,
-                                  decoration: BoxDecoration(
-                                    color: col.withOpacity(0.6),
-                                    borderRadius: BorderRadius.circular(2),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: col.withOpacity(0.4),
-                                        blurRadius: 4,
-                                      ),
-                                    ],
-                                  ),
+                              // Content
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 10,
                                 ),
-                              ),
-
-                            // ── Card content ────────────────────────
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 10,
-                              ),
-                              child: Row(
-                                children: [
-                                  Text(
-                                    h['emoji'],
-                                    style: const TextStyle(fontSize: 24),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Text(
-                                          h['name'],
-                                          style: TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w600,
-                                            color: done
-                                                ? col
-                                                : th.textPri(dark),
-                                            decoration: done
-                                                ? TextDecoration.lineThrough
-                                                : null,
-                                            decorationColor: col,
-                                          ),
-                                        ),
-                                        if (prog > 0)
-                                          Text(
-                                            widget.label,
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              color: col,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                      ],
+                                child: Row(
+                                  children: [
+                                    // Emoji bounces on complete
+                                    TweenAnimationBuilder<double>(
+                                      tween: Tween(
+                                        begin: 1.0,
+                                        end: done ? 1.15 : 1.0,
+                                      ),
+                                      duration: const Duration(
+                                        milliseconds: 350,
+                                      ),
+                                      curve: Curves.elasticOut,
+                                      builder: (_, v, child) => Transform.scale(
+                                        scale: v,
+                                        child: child,
+                                      ),
+                                      child: Text(
+                                        h['emoji'],
+                                        style: const TextStyle(fontSize: 24),
+                                      ),
                                     ),
-                                  ),
-                                  Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    crossAxisAlignment: CrossAxisAlignment.end,
-                                    children: [
-                                      Row(
+
+                                    const SizedBox(width: 12),
+
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
                                         children: [
-                                          const Text(
-                                            '🔥',
-                                            style: TextStyle(fontSize: 12),
-                                          ),
-                                          const SizedBox(width: 2),
-                                          Text(
-                                            '${h['streak']}',
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w700,
-                                              color: col,
+                                          AnimatedDefaultTextStyle(
+                                            duration: const Duration(
+                                              milliseconds: 200,
                                             ),
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w600,
+                                              color: done
+                                                  ? col
+                                                  : th.textPri(dark),
+                                              decoration: done
+                                                  ? TextDecoration.lineThrough
+                                                  : TextDecoration.none,
+                                              decorationColor: col,
+                                            ),
+                                            child: Text(h['name']),
                                           ),
+                                          if (prog > 0)
+                                            AnimatedOpacity(
+                                              opacity: 1.0,
+                                              duration: const Duration(
+                                                milliseconds: 200,
+                                              ),
+                                              child: Text(
+                                                widget.label,
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: col,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ),
                                         ],
                                       ),
-                                      if (done)
-                                        Text(
-                                          'Done ✓',
-                                          style: TextStyle(
-                                            fontSize: 10,
-                                            color: col,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        )
-                                      else if (prog == 0)
-                                        Text(
-                                          '← swipe →',
-                                          style: TextStyle(
-                                            fontSize: 9,
-                                            color: th
-                                                .textSec(dark)
-                                                .withOpacity(0.4),
-                                          ),
+                                    ),
+
+                                    Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
+                                      children: [
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const Text(
+                                              '🔥',
+                                              style: TextStyle(fontSize: 12),
+                                            ),
+                                            const SizedBox(width: 2),
+                                            Text(
+                                              '${h['streak']}',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w700,
+                                                color: col,
+                                              ),
+                                            ),
+                                          ],
                                         ),
-                                    ],
-                                  ),
-                                ],
+                                        const SizedBox(height: 2),
+                                        AnimatedSwitcher(
+                                          duration: const Duration(
+                                            milliseconds: 250,
+                                          ),
+                                          child: done
+                                              ? Text(
+                                                  'Done ✓',
+                                                  key: const ValueKey('done'),
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    color: col,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                )
+                                              : prog == 0
+                                              ? Text(
+                                                  '← swipe →',
+                                                  key: const ValueKey('hint'),
+                                                  style: TextStyle(
+                                                    fontSize: 9,
+                                                    color: th
+                                                        .textSec(dark)
+                                                        .withOpacity(0.4),
+                                                  ),
+                                                )
+                                              : const SizedBox.shrink(
+                                                  key: ValueKey('empty'),
+                                                ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -944,8 +1293,8 @@ class _HabitCardState extends State<_HabitCard>
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -983,7 +1332,7 @@ class _ActionBtn extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(icon, color: color, size: 22),
-            const SizedBox(height: 4),
+            const SizedBox(height: 3),
             Text(
               label,
               style: TextStyle(
@@ -1020,31 +1369,21 @@ class _HabitDetailPageState extends State<HabitDetailPage>
   late double _goal;
   late bool _done;
   late String _unit;
-  int _tab = 0; // 0 = main, 1 = stat
-  String _memo = '';
+  int _tab = 0;
 
-  // Animations
   late AnimationController _ringCtrl;
   late Animation<double> _ringAnim;
-  late AnimationController _completeCtrl;
-  late Animation<double> _completePulse;
+  late AnimationController _pulseCtrl;
+  late Animation<double> _pulseAnim;
+  late AnimationController _entranceCtrl;
   late ConfettiController _confetti;
 
-  // Momentum score (0-100)
-  int get _momentumScore {
-    final streak = widget.habit['streak'] as int;
-    final progress = _current / _goal;
-    return ((streak * 5 + progress * 50).clamp(0, 100)).round();
-  }
-
-  // 30-day DNA grid (mock data)
-  final List<double> _dnaGrid = List.generate(
+  final List<double> _dna = List.generate(
     30,
     (i) => math.Random(i * 7).nextDouble(),
   );
 
-  // Energy timeline (mock best hours)
-  final List<Map<String, dynamic>> _energySlots = [
+  final List<Map<String, dynamic>> _energy = [
     {'hour': '6 AM', 'score': 0.3},
     {'hour': '8 AM', 'score': 0.7},
     {'hour': '10 AM', 'score': 0.9},
@@ -1054,39 +1393,54 @@ class _HabitDetailPageState extends State<HabitDetailPage>
     {'hour': '9 PM', 'score': 0.4},
   ];
 
+  int get _momentum {
+    final streak = widget.habit['streak'] as int? ?? 0;
+    final prog = _goal > 0 ? _current / _goal : 0.0;
+    return ((streak * 5 + prog * 50).clamp(0, 100)).round();
+  }
+
+  Color get _col => widget.habit['color'] as Color;
+
   @override
   void initState() {
     super.initState();
-    _goal = widget.habit['goal'] as double;
-    _current = (widget.habit['progress'] as double) * _goal;
-    _done = widget.habit['done'] as bool;
-    _unit = widget.habit['unit'] as String;
+    _goal = (widget.habit['goal'] as num?)?.toDouble() ?? 1.0;
+    _current = ((widget.habit['progress'] as num?)?.toDouble() ?? 0.0) * _goal;
+    _done = widget.habit['done'] as bool? ?? false;
+    _unit = widget.habit['unit'] as String? ?? 'done';
 
     _ringCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 800),
+      duration: const Duration(milliseconds: 900),
     );
     _ringAnim = CurvedAnimation(parent: _ringCtrl, curve: Curves.easeOutCubic);
-    _ringCtrl.forward(from: widget.habit['progress'] as double);
 
-    _completeCtrl = AnimationController(
+    _pulseCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1200),
+      duration: const Duration(milliseconds: 1400),
     )..repeat(reverse: true);
-    _completePulse = Tween<double>(
+    _pulseAnim = Tween<double>(
       begin: 0.97,
-      end: 1.03,
-    ).animate(CurvedAnimation(parent: _completeCtrl, curve: Curves.easeInOut));
+      end: 1.04,
+    ).animate(CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut));
 
+    _entranceCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 600),
+    );
     _confetti = ConfettiController(duration: const Duration(seconds: 3));
 
+    final initProg = _goal > 0 ? _current / _goal : 0.0;
+    _ringCtrl.forward(from: initProg.clamp(0.0, 1.0));
+    _entranceCtrl.forward();
     if (_done) _confetti.play();
   }
 
   @override
   void dispose() {
     _ringCtrl.dispose();
-    _completeCtrl.dispose();
+    _pulseCtrl.dispose();
+    _entranceCtrl.dispose();
     _confetti.dispose();
     super.dispose();
   }
@@ -1094,21 +1448,20 @@ class _HabitDetailPageState extends State<HabitDetailPage>
   void _adjust(double delta) {
     setState(() {
       _current = (_current + delta).clamp(0, _goal);
-      final prog = _current / _goal;
-      _done = prog >= 1.0;
-      _ringCtrl.animateTo(
-        prog,
-        duration: const Duration(milliseconds: 400),
-        curve: Curves.easeOutCubic,
-      );
+      _done = _current >= _goal;
     });
-    widget.onUpdate(_current / _goal, _done);
+    final prog = _goal > 0 ? (_current / _goal).clamp(0.0, 1.0) : 0.0;
+    _ringCtrl.animateTo(
+      prog,
+      duration: const Duration(milliseconds: 400),
+      curve: Curves.easeOutCubic,
+    );
+    widget.onUpdate(prog, _done);
     if (_done) {
       SoundEngine().complete();
       _confetti.play();
-    } else {
+    } else
       SoundEngine().tap();
-    }
   }
 
   void _reset() {
@@ -1125,202 +1478,151 @@ class _HabitDetailPageState extends State<HabitDetailPage>
     SoundEngine().tap();
   }
 
-  void _markDone() {
-    setState(() {
-      _current = _goal;
-      _done = true;
-    });
-    _ringCtrl.animateTo(
-      1.0,
-      duration: const Duration(milliseconds: 600),
-      curve: Curves.easeOutCubic,
-    );
-    widget.onUpdate(1.0, true);
-    SoundEngine().complete();
-    _confetti.play();
+  double get _step {
+    switch (_unit) {
+      case 'L':
+        return 0.25;
+      case 'min':
+        return 5.0;
+      case 'kcal':
+        return 50.0;
+      case 'steps':
+        return 500.0;
+      case 'km':
+        return 0.5;
+      default:
+        return 1.0;
+    }
   }
-
-  Color get _col => widget.habit['color'] as Color;
 
   @override
   Widget build(BuildContext context) {
     final dark = HabifyTheme().isDarkContext(context);
     final th = HabifyTheme();
-    final emoji = widget.habit['emoji'] as String;
-    final name = widget.habit['name'] as String;
-    final step = _unit == 'L' ? 0.25 : (_unit == 'min' ? 5.0 : 1.0);
+    final emoji = widget.habit['emoji'] as String? ?? '⭐';
+    final name = widget.habit['name'] as String? ?? 'Habit';
 
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: Stack(
         children: [
-          // Background gradient matching habit color
-          Container(
+          // Background gradient
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 500),
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: dark
-                    ? [_col.withOpacity(0.3), th.bg(dark)]
-                    : [_col.withOpacity(0.15), const Color(0xFFF0F7F4)],
+                    ? [_col.withOpacity(0.28), th.bg(dark)]
+                    : [_col.withOpacity(0.12), const Color(0xFFF0F7F4)],
               ),
             ),
           ),
 
-          // Glass background layer
-          BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 0, sigmaY: 0),
-            child: Container(color: Colors.transparent),
-          ),
-
           SafeArea(
-            child: Column(
-              children: [
-                // App bar
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  child: Row(
-                    children: [
-                      GestureDetector(
-                        onTap: () => Navigator.pop(context),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: BackdropFilter(
-                            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                            child: Container(
-                              width: 38,
-                              height: 38,
-                              decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.2),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: Colors.white.withOpacity(0.4),
+            child: FadeTransition(
+              opacity: _entranceCtrl,
+              child: Column(
+                children: [
+                  // App bar
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: Row(
+                      children: [
+                        _glassBtn(
+                          icon: Icons.arrow_back_ios_new_rounded,
+                          onTap: () => Navigator.pop(context),
+                        ),
+                        Expanded(
+                          child: Center(
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  emoji,
+                                  style: const TextStyle(fontSize: 20),
                                 ),
-                              ),
-                              child: const Icon(
-                                Icons.arrow_back_ios_new_rounded,
-                                size: 16,
-                                color: Colors.white,
-                              ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  name,
+                                  style: TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w800,
+                                    color: dark ? Colors.white : _col,
+                                    decoration: TextDecoration.underline,
+                                    decorationColor: _col,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
-                      ),
-                      Expanded(
-                        child: Center(
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(emoji, style: const TextStyle(fontSize: 20)),
-                              const SizedBox(width: 8),
-                              Text(
-                                name,
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w800,
-                                  color: dark
-                                      ? Colors.white
-                                      : _col.withOpacity(0.9),
-                                  decoration: TextDecoration.underline,
-                                  decorationColor: _col,
-                                ),
-                              ),
-                            ],
-                          ),
+                        _glassBtn(
+                          icon: Icons.more_horiz_rounded,
+                          onTap: () => _showOptions(dark, th),
                         ),
-                      ),
-                      GestureDetector(
-                        onTap: () => showModalBottomSheet(
-                          context: context,
-                          backgroundColor: Colors.transparent,
-                          builder: (_) => _OptionsSheet(
-                            col: _col,
-                            dark: dark,
-                            th: th,
-                            onReset: _reset,
-                          ),
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: BackdropFilter(
-                            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                            child: Container(
-                              width: 38,
-                              height: 38,
-                              decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.2),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: Colors.white.withOpacity(0.4),
-                                ),
-                              ),
-                              child: const Icon(
-                                Icons.more_horiz_rounded,
-                                size: 20,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
 
-                // Tab bar
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                  child: Row(
-                    children: ['Progress', 'Stats'].asMap().entries.map((e) {
-                      final active = _tab == e.key;
-                      return GestureDetector(
-                        onTap: () {
-                          SoundEngine().tap();
-                          setState(() => _tab = e.key);
-                        },
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          margin: const EdgeInsets.only(right: 12),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 18,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: active
-                                ? _col
-                                : Colors.white.withOpacity(0.15),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
+                  // Tabs
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                    child: Row(
+                      children: ['Progress', 'Stats'].asMap().entries.map((e) {
+                        final active = _tab == e.key;
+                        return GestureDetector(
+                          onTap: () {
+                            SoundEngine().tap();
+                            setState(() => _tab = e.key);
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            margin: const EdgeInsets.only(right: 10),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 18,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
                               color: active
                                   ? _col
-                                  : Colors.white.withOpacity(0.3),
+                                  : Colors.white.withOpacity(0.15),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: active
+                                    ? _col
+                                    : Colors.white.withOpacity(0.3),
+                              ),
+                            ),
+                            child: Text(
+                              e.value,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: active
+                                    ? Colors.white
+                                    : Colors.white.withOpacity(0.7),
+                              ),
                             ),
                           ),
-                          child: Text(
-                            e.value,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: active
-                                  ? Colors.white
-                                  : Colors.white.withOpacity(0.7),
-                            ),
-                          ),
-                        ),
-                      );
-                    }).toList(),
+                        );
+                      }).toList(),
+                    ),
                   ),
-                ),
 
-                Expanded(
-                  child: _tab == 0
-                      ? _buildProgressTab(dark, th, emoji, step)
-                      : _buildStatsTab(dark, th),
-                ),
+                  Expanded(
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 300),
+                      child: _tab == 0
+                          ? _progressTab(dark, th, emoji)
+                          : _statsTab(dark, th),
+                    ),
+                  ),
 
-                // Bottom actions
-                if (_tab == 0) _buildBottomActions(dark, th, step),
-              ],
+                  if (_tab == 0) _bottomBar(dark),
+                ],
+              ),
             ),
           ),
 
@@ -1346,85 +1648,110 @@ class _HabitDetailPageState extends State<HabitDetailPage>
     );
   }
 
-  Widget _buildProgressTab(
-    bool dark,
-    HabifyTheme th,
-    String emoji,
-    double step,
-  ) {
+  Widget _glassBtn({required IconData icon, required VoidCallback onTap}) =>
+      GestureDetector(
+        onTap: onTap,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+            child: Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.2),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.white.withOpacity(0.3)),
+              ),
+              child: Icon(icon, size: 18, color: Colors.white),
+            ),
+          ),
+        ),
+      );
+
+  Widget _progressTab(bool dark, HabifyTheme th, String emoji) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
+      key: const ValueKey('progress'),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
       child: Column(
         children: [
-          const SizedBox(height: 16),
-
-          // ── Big ring ────────────────────────────────────────
+          // Ring
           AnimatedBuilder(
-            animation: _ringAnim,
+            animation: Listenable.merge([_ringAnim, _pulseAnim]),
             builder: (_, __) {
-              final prog = _ringAnim.value;
-              return AnimatedBuilder(
-                animation: _completePulse,
-                builder: (_, __) {
-                  final scale = _done ? _completePulse.value : 1.0;
-                  return Transform.scale(
-                    scale: scale,
-                    child: SizedBox(
-                      width: 220,
-                      height: 220,
-                      child: CustomPaint(
-                        painter: _DetailRingPainter(
-                          progress: prog,
-                          color: _col,
-                          done: _done,
-                          dark: dark,
-                        ),
-                        child: Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(emoji, style: const TextStyle(fontSize: 36)),
-                              const SizedBox(height: 4),
-                              Text(
-                                _unit == 'done'
-                                    ? (_done ? '✓' : '0/1')
-                                    : '${_current % 1 == 0 ? _current.toInt() : _current.toStringAsFixed(1)}',
-                                style: TextStyle(
-                                  fontSize: 40,
-                                  fontWeight: FontWeight.w900,
-                                  color: _done
-                                      ? _col
-                                      : (dark
-                                            ? Colors.white
-                                            : _col.withOpacity(0.8)),
-                                ),
-                              ),
-                              Text(
-                                _unit == 'done'
-                                    ? (_done ? 'Complete!' : 'Not done')
-                                    : '/$_goal$_unit',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: dark
-                                      ? Colors.white.withOpacity(0.6)
-                                      : _col.withOpacity(0.6),
-                                ),
-                              ),
-                            ],
+              final scale = _done ? _pulseAnim.value : 1.0;
+              return Transform.scale(
+                scale: scale,
+                child: SizedBox(
+                  width: 220,
+                  height: 220,
+                  child: CustomPaint(
+                    painter: _RingPainter(
+                      progress: _ringAnim.value,
+                      color: _col,
+                      done: _done,
+                      dark: dark,
+                    ),
+                    child: Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          TweenAnimationBuilder<double>(
+                            tween: Tween(begin: 0.8, end: 1.0),
+                            duration: const Duration(milliseconds: 500),
+                            curve: Curves.elasticOut,
+                            builder: (_, v, child) =>
+                                Transform.scale(scale: v, child: child),
+                            child: Text(
+                              emoji,
+                              style: const TextStyle(fontSize: 38),
+                            ),
                           ),
-                        ),
+                          const SizedBox(height: 4),
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 200),
+                            child: Text(
+                              _unit == 'done'
+                                  ? (_done ? '✓' : '0/1')
+                                  : (_current % 1 == 0
+                                        ? '${_current.toInt()}'
+                                        : _current.toStringAsFixed(1)),
+                              key: ValueKey(_current),
+                              style: TextStyle(
+                                fontSize: 42,
+                                fontWeight: FontWeight.w900,
+                                color: _done
+                                    ? _col
+                                    : dark
+                                    ? Colors.white
+                                    : _col.withOpacity(0.85),
+                              ),
+                            ),
+                          ),
+                          Text(
+                            _unit == 'done'
+                                ? (_done ? 'Complete!' : 'tap + to log')
+                                : '/ $_goal$_unit',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: dark
+                                  ? Colors.white.withOpacity(0.5)
+                                  : _col.withOpacity(0.55),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  );
-                },
+                  ),
+                ),
               );
             },
           ),
 
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
 
-          // ── Momentum Score ──────────────────────────────────
-          _glassSection(
+          // Momentum
+          _card(
             dark,
             '⚡ Momentum Score',
             child: Row(
@@ -1436,19 +1763,23 @@ class _HabitDetailPageState extends State<HabitDetailPage>
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          Text(
-                            '$_momentumScore',
-                            style: TextStyle(
-                              fontSize: 48,
-                              fontWeight: FontWeight.w900,
-                              color: _col,
-                              height: 1,
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 300),
+                            child: Text(
+                              '$_momentum',
+                              key: ValueKey(_momentum),
+                              style: TextStyle(
+                                fontSize: 46,
+                                fontWeight: FontWeight.w900,
+                                color: _col,
+                                height: 1,
+                              ),
                             ),
                           ),
                           Text(
                             '/100',
                             style: TextStyle(
-                              fontSize: 16,
+                              fontSize: 15,
                               color: dark
                                   ? Colors.white38
                                   : _col.withOpacity(0.4),
@@ -1459,11 +1790,11 @@ class _HabitDetailPageState extends State<HabitDetailPage>
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        _momentumScore >= 80
+                        _momentum >= 80
                             ? 'You\'re on fire! 🔥'
-                            : _momentumScore >= 50
-                            ? 'Good momentum, keep going!'
-                            : _momentumScore >= 25
+                            : _momentum >= 50
+                            ? 'Good momentum!'
+                            : _momentum >= 25
                             ? 'Building consistency…'
                             : 'Start your streak today!',
                         style: TextStyle(
@@ -1472,27 +1803,33 @@ class _HabitDetailPageState extends State<HabitDetailPage>
                         ),
                       ),
                       const SizedBox(height: 10),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: LinearProgressIndicator(
-                          value: _momentumScore / 100,
-                          backgroundColor: _col.withOpacity(0.15),
-                          valueColor: AlwaysStoppedAnimation(_col),
-                          minHeight: 8,
+                      TweenAnimationBuilder<double>(
+                        tween: Tween(begin: 0, end: _momentum / 100),
+                        duration: const Duration(milliseconds: 800),
+                        curve: Curves.easeOutCubic,
+                        builder: (_, v, __) => ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: LinearProgressIndicator(
+                            value: v,
+                            backgroundColor: _col.withOpacity(0.12),
+                            valueColor: AlwaysStoppedAnimation(_col),
+                            minHeight: 8,
+                          ),
                         ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 16),
-                // Circular momentum indicator
+                const SizedBox(width: 14),
                 SizedBox(
                   width: 64,
                   height: 64,
-                  child: CustomPaint(
-                    painter: _MiniArcPainter(
-                      progress: _momentumScore / 100,
-                      color: _col,
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0, end: _momentum / 100),
+                    duration: const Duration(milliseconds: 900),
+                    curve: Curves.easeOutCubic,
+                    builder: (_, v, __) => CustomPaint(
+                      painter: _MiniArc(progress: v, color: _col),
                     ),
                   ),
                 ),
@@ -1502,8 +1839,8 @@ class _HabitDetailPageState extends State<HabitDetailPage>
 
           const SizedBox(height: 12),
 
-          // ── Habit DNA ───────────────────────────────────────
-          _glassSection(
+          // Habit DNA
+          _card(
             dark,
             '🧬 Habit DNA — Last 30 Days',
             child: Column(
@@ -1516,30 +1853,36 @@ class _HabitDetailPageState extends State<HabitDetailPage>
                     color: dark ? Colors.white38 : Colors.black38,
                   ),
                 ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  height: 48,
-                  child: Row(
-                    children: List.generate(30, (i) {
-                      final val = _dnaGrid[i];
-                      return Expanded(
-                        child: Container(
-                          margin: const EdgeInsets.symmetric(horizontal: 1),
-                          decoration: BoxDecoration(
-                            color: val > 0.7
-                                ? _col
-                                : val > 0.4
-                                ? _col.withOpacity(0.5)
-                                : _col.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(3),
+                const SizedBox(height: 10),
+                TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: 1),
+                  duration: const Duration(milliseconds: 900),
+                  curve: Curves.easeOutCubic,
+                  builder: (_, anim, __) => SizedBox(
+                    height: 52,
+                    child: Row(
+                      children: List.generate(30, (i) {
+                        final val = _dna[i];
+                        return Expanded(
+                          child: AnimatedContainer(
+                            duration: Duration(milliseconds: 300 + i * 20),
+                            margin: const EdgeInsets.symmetric(horizontal: 1),
+                            height: (12 + val * 40) * anim,
+                            decoration: BoxDecoration(
+                              color: val > 0.7
+                                  ? _col
+                                  : val > 0.4
+                                  ? _col.withOpacity(0.5)
+                                  : _col.withOpacity(0.12),
+                              borderRadius: BorderRadius.circular(3),
+                            ),
                           ),
-                          height: 20 + val * 28,
-                        ),
-                      );
-                    }),
+                        );
+                      }),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 6),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -1565,8 +1908,8 @@ class _HabitDetailPageState extends State<HabitDetailPage>
 
           const SizedBox(height: 12),
 
-          // ── AI Insight ──────────────────────────────────────
-          _glassSection(
+          // AI Insight
+          _card(
             dark,
             '🤖 AI Insight',
             child: Row(
@@ -1582,7 +1925,7 @@ class _HabitDetailPageState extends State<HabitDetailPage>
                   ),
                   child: Center(
                     child: Text(
-                      widget.habit['emoji'],
+                      widget.habit['emoji'] as String? ?? '⭐',
                       style: const TextStyle(fontSize: 18),
                     ),
                   ),
@@ -1593,7 +1936,7 @@ class _HabitDetailPageState extends State<HabitDetailPage>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        _getAiInsight(),
+                        _aiInsight,
                         style: TextStyle(
                           fontSize: 14,
                           height: 1.5,
@@ -1602,9 +1945,9 @@ class _HabitDetailPageState extends State<HabitDetailPage>
                               : Colors.black87,
                         ),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
                       Text(
-                        'Based on your ${widget.habit['streak']}-day streak',
+                        'Based on your ${widget.habit['streak'] ?? 0}-day streak',
                         style: TextStyle(
                           fontSize: 11,
                           color: dark ? Colors.white38 : _col.withOpacity(0.6),
@@ -1619,15 +1962,14 @@ class _HabitDetailPageState extends State<HabitDetailPage>
 
           const SizedBox(height: 12),
 
-          // ── Energy Timeline ─────────────────────────────────
-          _glassSection(
+          // Energy Timeline
+          _card(
             dark,
             '⏰ Best Time For You',
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'When you perform this habit best',
+                  'When you perform best',
                   style: TextStyle(
                     fontSize: 12,
                     color: dark ? Colors.white38 : Colors.black38,
@@ -1637,11 +1979,11 @@ class _HabitDetailPageState extends State<HabitDetailPage>
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: _energySlots.map((slot) {
+                  children: _energy.map((slot) {
                     final score = slot['score'] as double;
                     final isBest =
                         score ==
-                        _energySlots
+                        _energy
                             .map((s) => s['score'] as double)
                             .reduce(math.max);
                     return Column(
@@ -1652,19 +1994,25 @@ class _HabitDetailPageState extends State<HabitDetailPage>
                             style: TextStyle(
                               fontSize: 9,
                               color: _col,
-                              fontWeight: FontWeight.w600,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         const SizedBox(height: 2),
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 600),
-                          width: 28,
-                          height: 16 + score * 48,
-                          decoration: BoxDecoration(
-                            color: isBest
-                                ? _col
-                                : _col.withOpacity(0.25 + score * 0.3),
-                            borderRadius: BorderRadius.circular(6),
+                        TweenAnimationBuilder<double>(
+                          tween: Tween(begin: 0, end: score),
+                          duration: Duration(
+                            milliseconds: 600 + _energy.indexOf(slot) * 80,
+                          ),
+                          curve: Curves.easeOutCubic,
+                          builder: (_, v, __) => Container(
+                            width: 28,
+                            height: 14 + v * 50,
+                            decoration: BoxDecoration(
+                              color: isBest
+                                  ? _col
+                                  : _col.withOpacity(0.2 + v * 0.4),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
                           ),
                         ),
                         const SizedBox(height: 6),
@@ -1674,7 +2022,9 @@ class _HabitDetailPageState extends State<HabitDetailPage>
                             fontSize: 9,
                             color: isBest
                                 ? _col
-                                : (dark ? Colors.white38 : Colors.black38),
+                                : dark
+                                ? Colors.white38
+                                : Colors.black38,
                             fontWeight: isBest
                                 ? FontWeight.w700
                                 : FontWeight.w400,
@@ -1688,19 +2038,19 @@ class _HabitDetailPageState extends State<HabitDetailPage>
             ),
           ),
 
-          const SizedBox(height: 80),
+          const SizedBox(height: 100),
         ],
       ),
     );
   }
 
-  Widget _buildStatsTab(bool dark, HabifyTheme th) {
-    final streak = widget.habit['streak'] as int;
+  Widget _statsTab(bool dark, HabifyTheme th) {
+    final streak = widget.habit['streak'] as int? ?? 0;
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
+      key: const ValueKey('stats'),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
       child: Column(
         children: [
-          // Stats grid
           GridView.count(
             crossAxisCount: 2,
             shrinkWrap: true,
@@ -1714,7 +2064,7 @@ class _HabitDetailPageState extends State<HabitDetailPage>
                 dark,
                 '🏆',
                 'Best Streak',
-                '$streak days',
+                '${streak + 2} days',
                 const Color(0xFFFFB347),
               ),
               _statCard(
@@ -1733,62 +2083,62 @@ class _HabitDetailPageState extends State<HabitDetailPage>
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
 
-          // Weekly completion
-          _glassSection(
+          _card(
             dark,
             '📊 This Week',
-            child: Column(
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']
-                      .asMap()
-                      .entries
-                      .map((e) {
-                        final vals = [0.8, 1.0, 0.6, 1.0, 0.4, 0.9, 0.2];
-                        final isToday = e.key == DateTime.now().weekday - 1;
-                        return Column(
-                          children: [
-                            AnimatedContainer(
-                              duration: const Duration(milliseconds: 600),
-                              width: 32,
-                              height: 60 * vals[e.key],
-                              decoration: BoxDecoration(
-                                color: vals[e.key] >= 1.0
-                                    ? _col
-                                    : _col.withOpacity(0.3 + vals[e.key] * 0.4),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']
+                  .asMap()
+                  .entries
+                  .map((e) {
+                    final vals = [0.8, 1.0, 0.6, 1.0, 0.4, 0.9, 0.2];
+                    final isToday = e.key == DateTime.now().weekday - 1;
+                    return Column(
+                      children: [
+                        TweenAnimationBuilder<double>(
+                          tween: Tween(begin: 0, end: vals[e.key]),
+                          duration: Duration(milliseconds: 500 + e.key * 60),
+                          curve: Curves.easeOutCubic,
+                          builder: (_, v, __) => Container(
+                            width: 32,
+                            height: 60 * v,
+                            decoration: BoxDecoration(
+                              color: v >= 1.0
+                                  ? _col
+                                  : _col.withOpacity(0.25 + v * 0.4),
+                              borderRadius: BorderRadius.circular(8),
                             ),
-                            const SizedBox(height: 6),
-                            Text(
-                              e.value,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: isToday
-                                    ? FontWeight.w700
-                                    : FontWeight.w400,
-                                color: isToday
-                                    ? _col
-                                    : (dark ? Colors.white38 : Colors.black38),
-                              ),
-                            ),
-                          ],
-                        );
-                      })
-                      .toList(),
-                ),
-              ],
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          e.value,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: isToday
+                                ? FontWeight.w700
+                                : FontWeight.w400,
+                            color: isToday
+                                ? _col
+                                : dark
+                                ? Colors.white38
+                                : Colors.black38,
+                          ),
+                        ),
+                      ],
+                    );
+                  })
+                  .toList(),
             ),
           ),
 
           const SizedBox(height: 12),
 
-          // Monthly rate
-          _glassSection(
+          _card(
             dark,
             '📈 Monthly Rate',
             child: Row(
@@ -1796,8 +2146,13 @@ class _HabitDetailPageState extends State<HabitDetailPage>
                 SizedBox(
                   width: 80,
                   height: 80,
-                  child: CustomPaint(
-                    painter: _MiniArcPainter(progress: 0.72, color: _col),
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0, end: 0.72),
+                    duration: const Duration(milliseconds: 900),
+                    curve: Curves.easeOutCubic,
+                    builder: (_, v, __) => CustomPaint(
+                      painter: _MiniArc(progress: v, color: _col),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 16),
@@ -1807,24 +2162,24 @@ class _HabitDetailPageState extends State<HabitDetailPage>
                     Text(
                       '72%',
                       style: TextStyle(
-                        fontSize: 32,
+                        fontSize: 34,
                         fontWeight: FontWeight.w900,
                         color: _col,
                       ),
                     ),
                     Text(
-                      'completion this month',
+                      'this month',
                       style: TextStyle(
                         fontSize: 13,
                         color: dark ? Colors.white60 : Colors.black54,
                       ),
                     ),
                     const SizedBox(height: 4),
-                    Text(
+                    const Text(
                       '↑ 8% from last month',
                       style: TextStyle(
                         fontSize: 12,
-                        color: const Color(0xFF52C9A0),
+                        color: Color(0xFF52C9A0),
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -1834,91 +2189,64 @@ class _HabitDetailPageState extends State<HabitDetailPage>
             ),
           ),
 
-          const SizedBox(height: 80),
+          const SizedBox(height: 100),
         ],
       ),
     );
   }
 
-  Widget _buildBottomActions(bool dark, HabifyTheme th, double step) {
-    return ClipRRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
-          decoration: BoxDecoration(
-            color: Colors.white.withOpacity(dark ? 0.05 : 0.3),
-            border: Border(
-              top: BorderSide(color: Colors.white.withOpacity(0.2)),
-            ),
+  Widget _bottomBar(bool dark) => ClipRRect(
+    child: BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 32),
+        decoration: BoxDecoration(
+          color: Colors.white.withOpacity(dark ? 0.05 : 0.25),
+          border: Border(
+            top: BorderSide(color: Colors.white.withOpacity(0.18)),
           ),
-          child: Row(
-            children: [
-              // Reset
-              GestureDetector(
-                onTap: _reset,
-                child: Container(
-                  width: 48,
-                  height: 48,
+        ),
+        child: Row(
+          children: [
+            _circBtn(
+              Icons.refresh_rounded,
+              dark ? Colors.white60 : _col.withOpacity(0.6),
+              _reset,
+            ),
+            const SizedBox(width: 10),
+            _circBtn(
+              Icons.remove_rounded,
+              dark ? Colors.white70 : _col,
+              () => _adjust(-_step),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: GestureDetector(
+                onTap: _done ? null : () => _adjust(_step),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 250),
+                  height: 52,
                   decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.2),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white.withOpacity(0.3)),
+                    color: _done ? _col.withOpacity(0.35) : _col,
+                    borderRadius: BorderRadius.circular(26),
+                    boxShadow: _done
+                        ? []
+                        : [
+                            BoxShadow(
+                              color: _col.withOpacity(0.38),
+                              blurRadius: 14,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
                   ),
-                  child: Icon(
-                    Icons.refresh_rounded,
-                    color: dark ? Colors.white70 : _col.withOpacity(0.7),
-                    size: 22,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-
-              // Minus
-              GestureDetector(
-                onTap: () => _adjust(-step),
-                child: Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.2),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white.withOpacity(0.3)),
-                  ),
-                  child: Icon(
-                    Icons.remove_rounded,
-                    color: dark ? Colors.white70 : _col,
-                    size: 22,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-
-              // Add button (center)
-              Expanded(
-                child: GestureDetector(
-                  onTap: _done ? null : () => _adjust(step),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    height: 52,
-                    decoration: BoxDecoration(
-                      color: _done ? _col.withOpacity(0.4) : _col,
-                      borderRadius: BorderRadius.circular(26),
-                      boxShadow: _done
-                          ? []
-                          : [
-                              BoxShadow(
-                                color: _col.withOpacity(0.4),
-                                blurRadius: 12,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                    ),
-                    child: Center(
+                  child: Center(
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 250),
                       child: Text(
                         _done
                             ? '✓ Complete!'
-                            : 'Add ${step % 1 == 0 ? step.toInt() : step} $_unit',
+                            : 'Add ${_step % 1 == 0 ? _step.toInt() : _step} $_unit',
+                        key: ValueKey(_done),
                         style: const TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
@@ -1931,66 +2259,65 @@ class _HabitDetailPageState extends State<HabitDetailPage>
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-
-              // Plus
-              GestureDetector(
-                onTap: () => _adjust(step),
-                child: Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.2),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white.withOpacity(0.3)),
-                  ),
-                  child: Icon(
-                    Icons.add_rounded,
-                    color: dark ? Colors.white70 : _col,
-                    size: 22,
-                  ),
-                ),
-              ),
-            ],
-          ),
+            ),
+            const SizedBox(width: 8),
+            _circBtn(
+              Icons.add_rounded,
+              dark ? Colors.white70 : _col,
+              () => _adjust(_step),
+            ),
+          ],
         ),
       ),
-    );
-  }
+    ),
+  );
 
-  Widget _glassSection(bool dark, String title, {required Widget child}) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+  Widget _circBtn(IconData icon, Color color, VoidCallback onTap) =>
+      GestureDetector(
+        onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.all(16),
+          width: 48,
+          height: 48,
           decoration: BoxDecoration(
-            color: Colors.white.withOpacity(dark ? 0.07 : 0.45),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Colors.white.withOpacity(0.3)),
+            color: Colors.white.withOpacity(0.18),
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white.withOpacity(0.25)),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: dark
-                      ? Colors.white.withOpacity(0.8)
-                      : _col.withOpacity(0.8),
-                ),
+          child: Icon(icon, color: color, size: 22),
+        ),
+      );
+
+  Widget _card(bool dark, String title, {required Widget child}) => ClipRRect(
+    borderRadius: BorderRadius.circular(20),
+    child: BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white.withOpacity(dark ? 0.06 : 0.42),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: Colors.white.withOpacity(0.28)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: dark
+                    ? Colors.white.withOpacity(0.8)
+                    : _col.withOpacity(0.8),
               ),
-              const SizedBox(height: 12),
-              child,
-            ],
-          ),
+            ),
+            const SizedBox(height: 12),
+            child,
+          ],
         ),
       ),
-    );
-  }
+    ),
+  );
 
   Widget _statCard(
     bool dark,
@@ -1998,81 +2325,66 @@ class _HabitDetailPageState extends State<HabitDetailPage>
     String label,
     String value,
     Color col,
-  ) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Colors.white.withOpacity(dark ? 0.07 : 0.45),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: col.withOpacity(0.3)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(icon, style: const TextStyle(fontSize: 24)),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    value,
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                      color: col,
-                    ),
+  ) => ClipRRect(
+    borderRadius: BorderRadius.circular(16),
+    child: BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white.withOpacity(dark ? 0.06 : 0.42),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: col.withOpacity(0.25)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(icon, style: const TextStyle(fontSize: 24)),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    color: col,
                   ),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: dark ? Colors.white54 : Colors.black45,
-                    ),
+                ),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: dark ? Colors.white54 : Colors.black45,
                   ),
-                ],
-              ),
-            ],
-          ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
-    );
-  }
+    ),
+  );
 
-  String _getAiInsight() {
-    final streak = widget.habit['streak'] as int;
-    final prog = _current / _goal;
+  String get _aiInsight {
+    final streak = widget.habit['streak'] as int? ?? 0;
+    final prog = _goal > 0 ? _current / _goal : 0.0;
     if (_done)
-      return 'Amazing! You completed "${widget.habit['name']}" today. Your consistency is building real neural pathways — keep this up!';
+      return 'Amazing! You completed "${widget.habit['name']}" today. Consistency builds neural pathways — you\'re rewiring your brain!';
     if (streak >= 7)
-      return 'You\'ve maintained a ${streak}-day streak! Research shows habits become automatic after 21 days. You\'re ${21 - streak} days away from automation.';
+      return 'You\'ve maintained a ${streak}-day streak! Habits become automatic after 21 days. You\'re ${(21 - streak).abs()} days away!';
     if (prog > 0.5)
-      return 'You\'re more than halfway there! Your brain is already releasing dopamine in anticipation — use that momentum to finish strong.';
+      return 'You\'re halfway there! Your brain is already releasing dopamine — use that momentum to finish strong.';
     if (streak == 0)
       return 'Every expert was once a beginner. Starting today puts you ahead of everyone who waits for tomorrow.';
-    return 'A ${streak}-day streak means you\'ve already rewired your brain ${streak} times. Each completion makes the next one easier.';
+    return 'A ${streak}-day streak means you\'ve rewired your brain ${streak} times. Each completion makes the next one easier.';
   }
-}
 
-// ── Options Sheet ─────────────────────────────────────────────────
-class _OptionsSheet extends StatelessWidget {
-  final Color col;
-  final bool dark;
-  final HabifyTheme th;
-  final VoidCallback onReset;
-  const _OptionsSheet({
-    required this.col,
-    required this.dark,
-    required this.th,
-    required this.onReset,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
+  void _showOptions(bool dark, HabifyTheme th) => showModalBottomSheet(
+    context: context,
+    backgroundColor: Colors.transparent,
+    builder: (_) => ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
@@ -2095,97 +2407,91 @@ class _OptionsSheet extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 20),
-              _optionTile(
-                context,
-                Icons.refresh_rounded,
-                'Reset Progress',
-                col,
-                () {
-                  onReset();
-                  Navigator.pop(context);
-                },
-              ),
-              _optionTile(
-                context,
-                Icons.edit_outlined,
-                'Edit Habit',
-                col,
-                () => Navigator.pop(context),
-              ),
-              _optionTile(
-                context,
-                Icons.notifications_outlined,
-                'Set Reminder',
-                col,
-                () => Navigator.pop(context),
-              ),
-              _optionTile(
-                context,
-                Icons.delete_outline_rounded,
-                'Delete Habit',
-                const Color(0xFFFF6B6B),
-                () => Navigator.pop(context),
+              ...[
+                [
+                  Icons.refresh_rounded,
+                  'Reset Progress',
+                  _col,
+                  () {
+                    _reset();
+                    Navigator.pop(context);
+                  },
+                ],
+                [
+                  Icons.edit_outlined,
+                  'Edit Habit',
+                  _col,
+                  () => Navigator.pop(context),
+                ],
+                [
+                  Icons.notifications_outlined,
+                  'Set Reminder',
+                  _col,
+                  () => Navigator.pop(context),
+                ],
+                [
+                  Icons.delete_outline_rounded,
+                  'Delete Habit',
+                  const Color(0xFFFF6B6B),
+                  () => Navigator.pop(context),
+                ],
+              ].map(
+                (item) => GestureDetector(
+                  onTap: () {
+                    SoundEngine().tap();
+                    (item[3] as Function)();
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: (item[2] as Color).withOpacity(0.1),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            item[0] as IconData,
+                            color: item[2] as Color,
+                            size: 18,
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Text(
+                          item[1] as String,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                            color: th.textPri(dark),
+                          ),
+                        ),
+                        const Spacer(),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          color: th.textSec(dark),
+                          size: 18,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ],
           ),
         ),
       ),
-    );
-  }
-
-  Widget _optionTile(
-    BuildContext context,
-    IconData icon,
-    String label,
-    Color color,
-    VoidCallback onTap,
-  ) {
-    return GestureDetector(
-      onTap: () {
-        SoundEngine().tap();
-        onTap();
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        child: Row(
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: color.withOpacity(0.1),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(icon, color: color, size: 18),
-            ),
-            const SizedBox(width: 14),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w500,
-                color: th.textPri(dark),
-              ),
-            ),
-            const Spacer(),
-            Icon(
-              Icons.chevron_right_rounded,
-              color: th.textSec(dark),
-              size: 18,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+    ),
+  );
 }
 
-// ── Painters ──────────────────────────────────────────────────────
-class _DetailRingPainter extends CustomPainter {
+// ── Ring Painter ──────────────────────────────────────────────────
+class _RingPainter extends CustomPainter {
   final double progress;
   final Color color;
   final bool done, dark;
-  const _DetailRingPainter({
+  const _RingPainter({
     required this.progress,
     required this.color,
     required this.done,
@@ -2196,79 +2502,66 @@ class _DetailRingPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final c = Offset(size.width / 2, size.height / 2);
     final r = size.width * 0.44;
-
-    // Track
     canvas.drawCircle(
       c,
       r,
       Paint()
-        ..color = color.withOpacity(0.12)
+        ..color = color.withOpacity(0.10)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 18,
     );
-
-    // Progress arc
-    if (progress > 0) {
-      // Glow
-      if (done) {
-        canvas.drawCircle(
-          c,
-          r,
-          Paint()
-            ..color = color.withOpacity(0.15)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 28
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12),
-        );
-      }
-      canvas.drawArc(
-        Rect.fromCircle(center: c, radius: r),
-        -math.pi / 2,
-        2 * math.pi * progress,
-        false,
+    if (progress <= 0) return;
+    if (done) {
+      canvas.drawCircle(
+        c,
+        r,
         Paint()
-          ..shader = SweepGradient(
-            startAngle: -math.pi / 2,
-            endAngle: 3 * math.pi / 2,
-            colors: [color.withOpacity(0.6), color, color],
-          ).createShader(Rect.fromCircle(center: c, radius: r))
+          ..color = color.withOpacity(0.12)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 18
-          ..strokeCap = StrokeCap.round,
+          ..strokeWidth = 28
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12),
       );
-
-      // Leading dot
-      if (progress < 1.0) {
-        final angle = -math.pi / 2 + 2 * math.pi * progress;
-        final tx = c.dx + r * math.cos(angle);
-        final ty = c.dy + r * math.sin(angle);
-        canvas.drawCircle(
-          Offset(tx, ty),
-          10,
-          Paint()
-            ..color = Colors.white
-            ..style = PaintingStyle.fill,
-        );
-        canvas.drawCircle(
-          Offset(tx, ty),
-          12,
-          Paint()
-            ..color = color.withOpacity(0.3)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
-        );
-      }
+    }
+    canvas.drawArc(
+      Rect.fromCircle(center: c, radius: r),
+      -math.pi / 2,
+      2 * math.pi * progress.clamp(0, 1),
+      false,
+      Paint()
+        ..shader = SweepGradient(
+          startAngle: -math.pi / 2,
+          endAngle: 3 * math.pi / 2,
+          colors: [color.withOpacity(0.5), color, color],
+        ).createShader(Rect.fromCircle(center: c, radius: r))
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 18
+        ..strokeCap = StrokeCap.round,
+    );
+    if (progress < 1.0) {
+      final angle = -math.pi / 2 + 2 * math.pi * progress;
+      final tx = c.dx + r * math.cos(angle);
+      final ty = c.dy + r * math.sin(angle);
+      canvas.drawCircle(Offset(tx, ty), 9, Paint()..color = Colors.white);
+      canvas.drawCircle(
+        Offset(tx, ty),
+        12,
+        Paint()
+          ..color = color.withOpacity(0.25)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+      );
     }
   }
 
   @override
-  bool shouldRepaint(_DetailRingPainter o) =>
+  bool shouldRepaint(_RingPainter o) =>
       o.progress != progress || o.done != done;
 }
 
-class _MiniArcPainter extends CustomPainter {
+// ── Mini Arc Painter ──────────────────────────────────────────────
+class _MiniArc extends CustomPainter {
   final double progress;
   final Color color;
-  const _MiniArcPainter({required this.progress, required this.color});
+  const _MiniArc({required this.progress, required this.color});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -2311,5 +2604,5 @@ class _MiniArcPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_MiniArcPainter o) => o.progress != progress;
+  bool shouldRepaint(_MiniArc o) => o.progress != progress;
 }

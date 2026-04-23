@@ -12,13 +12,14 @@ class SignUpScreen extends StatefulWidget {
 }
 
 class _SignUpScreenState extends State<SignUpScreen> {
-  final _nameC  = TextEditingController();
+  final _nameC = TextEditingController();
   final _emailC = TextEditingController();
-  final _passC  = TextEditingController();
+  final _passC = TextEditingController();
   bool _obs = true, _loading = false;
 
   void _signUp() async {
-    if (_nameC.text.isEmpty || _emailC.text.isEmpty || _passC.text.isEmpty) return;
+    if (_nameC.text.isEmpty || _emailC.text.isEmpty || _passC.text.isEmpty)
+      return;
     SoundEngine().tap();
     setState(() => _loading = true);
     HabifyTheme().setUser(_nameC.text.trim(), _emailC.text.trim());
@@ -29,14 +30,16 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
   @override
   void dispose() {
-    _nameC.dispose(); _emailC.dispose(); _passC.dispose();
+    _nameC.dispose();
+    _emailC.dispose();
+    _passC.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final dark = HabifyTheme().isDarkContext(context);
-    final th   = HabifyTheme();
+    final th = HabifyTheme();
     return Scaffold(
       backgroundColor: th.surface(dark),
       appBar: habifyAppBar(context, ''),
@@ -47,35 +50,72 @@ class _SignUpScreenState extends State<SignUpScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const SizedBox(height: 8),
-              Text('Create your\naccount', style: TextStyle(
-                fontSize: 32, fontWeight: FontWeight.w800,
-                color: th.textPri(dark), height: 1.2,
-              )),
+              Text(
+                'Create your\naccount',
+                style: TextStyle(
+                  fontSize: 32,
+                  fontWeight: FontWeight.w800,
+                  color: th.textPri(dark),
+                  height: 1.2,
+                ),
+              ),
               const SizedBox(height: 8),
-              Text('It only takes a minute',
-                style: TextStyle(fontSize: 15, color: th.textSec(dark))),
+              Text(
+                'It only takes a minute',
+                style: TextStyle(fontSize: 15, color: th.textSec(dark)),
+              ),
               const SizedBox(height: 36),
-              InputField(ctrl: _nameC,  label: 'Full name', hint: 'Your name',     icon: Icons.person_outline_rounded),
-              const SizedBox(height: 14),
-              InputField(ctrl: _emailC, label: 'Email',     hint: 'you@email.com', icon: Icons.mail_outline_rounded, type: TextInputType.emailAddress),
+              InputField(
+                ctrl: _nameC,
+                label: 'Full name',
+                hint: 'Your name',
+                icon: Icons.person_outline_rounded,
+              ),
               const SizedBox(height: 14),
               InputField(
-                ctrl: _passC, label: 'Password', hint: '8+ characters',
-                icon: Icons.lock_outline_rounded, obs: _obs,
+                ctrl: _emailC,
+                label: 'Email',
+                hint: 'you@email.com',
+                icon: Icons.mail_outline_rounded,
+                type: TextInputType.emailAddress,
+              ),
+              const SizedBox(height: 14),
+              InputField(
+                ctrl: _passC,
+                label: 'Password',
+                hint: '8+ characters',
+                icon: Icons.lock_outline_rounded,
+                obs: _obs,
                 suffix: IconButton(
-                  icon: Icon(_obs ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                    color: th.textSec(dark), size: 20),
+                  icon: Icon(
+                    _obs
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    color: th.textSec(dark),
+                    size: 20,
+                  ),
                   onPressed: () => setState(() => _obs = !_obs),
                 ),
               ),
               const SizedBox(height: 28),
-              PrimaryBtn(label: _loading ? 'Creating...' : 'Continue →', onTap: _loading ? null : _signUp),
+              PrimaryBtn(
+                label: _loading ? 'Creating...' : 'Continue →',
+                onTap: _loading ? null : _signUp,
+              ),
               const SizedBox(height: 24),
               const OrDivider(),
               const SizedBox(height: 20),
-              SocialBtn(label: 'Continue with Google', icon: '🔵', onTap: _signUp),
+              SocialBtn(
+                label: 'Continue with Google',
+                icon: '🔵',
+                onTap: _signUp,
+              ),
               const SizedBox(height: 10),
-              SocialBtn(label: 'Continue with Apple',  icon: '🍎', onTap: _signUp),
+              SocialBtn(
+                label: 'Continue with Apple',
+                icon: '🍎',
+                onTap: _signUp,
+              ),
               const SizedBox(height: 32),
             ],
           ),
@@ -93,7 +133,7 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _emailC = TextEditingController();
-  final _passC  = TextEditingController();
+  final _passC = TextEditingController();
   bool _obs = true, _loading = false;
 
   void _login() async {
@@ -101,15 +141,15 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _loading = true);
     await Future.delayed(const Duration(milliseconds: 800));
     if (!mounted) return;
-    Navigator.of(context).pushAndRemoveUntil(
-      fadeRoute(const NavShell()), (_) => false,
-    );
+    Navigator.of(
+      context,
+    ).pushAndRemoveUntil(fadeRoute(const NavShell()), (_) => false);
   }
 
   @override
   Widget build(BuildContext context) {
     final dark = HabifyTheme().isDarkContext(context);
-    final th   = HabifyTheme();
+    final th = HabifyTheme();
     return Scaffold(
       backgroundColor: th.surface(dark),
       appBar: habifyAppBar(context, ''),
@@ -120,22 +160,43 @@ class _LoginScreenState extends State<LoginScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const SizedBox(height: 8),
-              Text('Welcome\nback 👋', style: TextStyle(
-                fontSize: 32, fontWeight: FontWeight.w800,
-                color: th.textPri(dark), height: 1.2,
-              )),
+              Text(
+                'Welcome\nback 👋',
+                style: TextStyle(
+                  fontSize: 32,
+                  fontWeight: FontWeight.w800,
+                  color: th.textPri(dark),
+                  height: 1.2,
+                ),
+              ),
               const SizedBox(height: 8),
-              Text('Sign in to continue your streak',
-                style: TextStyle(fontSize: 15, color: th.textSec(dark))),
+              Text(
+                'Sign in to continue your streak',
+                style: TextStyle(fontSize: 15, color: th.textSec(dark)),
+              ),
               const SizedBox(height: 36),
-              InputField(ctrl: _emailC, label: 'Email',    hint: 'you@email.com', icon: Icons.mail_outline_rounded, type: TextInputType.emailAddress),
+              InputField(
+                ctrl: _emailC,
+                label: 'Email',
+                hint: 'you@email.com',
+                icon: Icons.mail_outline_rounded,
+                type: TextInputType.emailAddress,
+              ),
               const SizedBox(height: 14),
               InputField(
-                ctrl: _passC, label: 'Password', hint: 'Your password',
-                icon: Icons.lock_outline_rounded, obs: _obs,
+                ctrl: _passC,
+                label: 'Password',
+                hint: 'Your password',
+                icon: Icons.lock_outline_rounded,
+                obs: _obs,
                 suffix: IconButton(
-                  icon: Icon(_obs ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                    color: th.textSec(dark), size: 20),
+                  icon: Icon(
+                    _obs
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    color: th.textSec(dark),
+                    size: 20,
+                  ),
                   onPressed: () => setState(() => _obs = !_obs),
                 ),
               ),
@@ -143,17 +204,30 @@ class _LoginScreenState extends State<LoginScreen> {
                 alignment: Alignment.centerRight,
                 child: TextButton(
                   onPressed: () {},
-                  child: Text('Forgot password?',
-                    style: TextStyle(color: HabifyTheme().accent, fontSize: 13)),
+                  child: Text(
+                    'Forgot password?',
+                    style: TextStyle(color: HabifyTheme().accent, fontSize: 13),
+                  ),
                 ),
               ),
-              PrimaryBtn(label: _loading ? 'Signing in...' : 'Sign In', onTap: _loading ? null : _login),
+              PrimaryBtn(
+                label: _loading ? 'Signing in...' : 'Sign In',
+                onTap: _loading ? null : _login,
+              ),
               const SizedBox(height: 24),
               const OrDivider(),
               const SizedBox(height: 20),
-              SocialBtn(label: 'Continue with Google', icon: '🔵', onTap: _login),
+              SocialBtn(
+                label: 'Continue with Google',
+                icon: '🔵',
+                onTap: _login,
+              ),
               const SizedBox(height: 10),
-              SocialBtn(label: 'Continue with Apple',  icon: '🍎', onTap: _login),
+              SocialBtn(
+                label: 'Continue with Apple',
+                icon: '🍎',
+                onTap: _login,
+              ),
               const SizedBox(height: 32),
             ],
           ),

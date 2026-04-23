@@ -1,9 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'dart:ui';
 import '../theme.dart';
-import '../helpers.dart';
-import '../widgets/glass_widgets.dart';
 import '../widgets/buttons.dart';
 
 class AddHabitPage extends StatefulWidget {
@@ -15,48 +12,27 @@ class AddHabitPage extends StatefulWidget {
 
 class _AddHabitPageState extends State<AddHabitPage>
     with TickerProviderStateMixin {
-  // Basic info
-  String _name = '';
-  String _description = '';
   String _emoji = '⭐';
   Color _color = const Color(0xFF52C9A0);
-  String _group = '';
-
-  // Habit type
-  String _habitType = 'Build'; // Build / Quit
-
-  // Goal
-  String _goalType =
-      'Checkbox'; // Steps, Time, Water, Checkbox, Distance, Calories, Count, Pages, Custom
-  double _goalValue = 1;
+  String _habitType = 'Build';
+  String _goalType = 'Checkbox';
   String _goalUnit = 'done';
-  String _goalPeriod = 'Day';
-
-  // Schedule
+  double _goalValue = 1;
   String _timeRange = 'Anytime';
-  List<bool> _taskDays = List.filled(7, true);
-
-  // Reminders
   bool _reminders = false;
-  TimeOfDay _remTime = const TimeOfDay(hour: 9, minute: 0);
-  String _ringtone = 'Default';
-  String _remMsg = '';
-
-  // Extra
   bool _showMemo = false;
   String _chartType = 'Bar';
-  DateTime _startDate = DateTime.now();
-  DateTime? _endDate;
+  final DateTime _startDate = DateTime.now();
 
-  // Controllers
+  TimeOfDay _remTime = const TimeOfDay(hour: 9, minute: 0);
+
   final _nameCtrl = TextEditingController();
   final _descCtrl = TextEditingController();
-  final _msgCtrl = TextEditingController();
   final _goalCtrl = TextEditingController(text: '1');
+  final _msgCtrl = TextEditingController();
 
-  // Animation
-  late AnimationController _fadeCtrl;
-  late Animation<double> _fadeAnim;
+  late AnimationController _pageCtrl;
+  late Animation<double> _pageFade;
 
   static const _goalTypes = [
     {
@@ -125,50 +101,6 @@ class _AddHabitPageState extends State<AddHabitPage>
     },
   ];
 
-  static const _colorPalette = [
-    // Row 1
-    Color(0xFFE57373),
-    Color(0xFFBA68C8),
-    Color(0xFFF06292),
-    Color(0xFFFFD54F),
-    Color(0xFF4DB6AC),
-    // Row 2
-    Color(0xFF1B5E20),
-    Color(0xFFEC407A),
-    Color(0xFF9575CD),
-    Color(0xFFFFAB91),
-    Color(0xFF90CAF9),
-    Color(0xFF7986CB),
-    // Row 3
-    Color(0xFFC62828),
-    Color(0xFF26A69A),
-    Color(0xFFFF7043),
-    Color(0xFFF8BBD9),
-    Color(0xFF1A237E),
-    Color(0xFFD4E157),
-    // Row 4
-    Color(0xFFF44336),
-    Color(0xFFAD1457),
-    Color(0xFFFFCC80),
-    Color(0xFFFFCA28),
-    Color(0xFF80DEEA),
-    Color(0xFF80CBC4),
-    // Row 5
-    Color(0xFF1B5E20),
-    Color(0xFF388E3C),
-    Color(0xFFF9A825),
-    Color(0xFFFDD835),
-    Color(0xFF78909C),
-    Color(0xFF69F0AE),
-    // Row 6 — Habify defaults
-    Color(0xFF52C9A0),
-    Color(0xFF45B7D1),
-    Color(0xFF7C5CFC),
-    Color(0xFFFFB347),
-    Color(0xFFE879A0),
-    Color(0xFFB19CD9),
-  ];
-
   static const _emojis = [
     '⭐',
     '🏃',
@@ -202,24 +134,63 @@ class _AddHabitPageState extends State<AddHabitPage>
     '💤',
   ];
 
+  static const _colorPalette = [
+    Color(0xFF52C9A0),
+    Color(0xFF45B7D1),
+    Color(0xFF7C5CFC),
+    Color(0xFFFFB347),
+    Color(0xFFE879A0),
+    Color(0xFFB19CD9),
+    Color(0xFFE57373),
+    Color(0xFFBA68C8),
+    Color(0xFFF06292),
+    Color(0xFFFFD54F),
+    Color(0xFF4DB6AC),
+    Color(0xFF1B5E20),
+    Color(0xFFEC407A),
+    Color(0xFF9575CD),
+    Color(0xFFFFAB91),
+    Color(0xFF90CAF9),
+    Color(0xFF7986CB),
+    Color(0xFFC62828),
+    Color(0xFF26A69A),
+    Color(0xFFFF7043),
+    Color(0xFF1A237E),
+    Color(0xFFD4E157),
+    Color(0xFFF44336),
+    Color(0xFFAD1457),
+    Color(0xFFFFCC80),
+    Color(0xFFFFCA28),
+    Color(0xFF80DEEA),
+    Color(0xFF388E3C),
+    Color(0xFFF9A825),
+    Color(0xFF69F0AE),
+    Color(0xFF6BCB77),
+    Color(0xFF4ECDC4),
+    Color(0xFFFF8C42),
+    Color(0xFF78909C),
+    Color(0xFFFF6B9D),
+    Color(0xFF6B8FCD),
+  ];
+
   @override
   void initState() {
     super.initState();
-    _fadeCtrl = AnimationController(
+    _pageCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 400),
+      duration: const Duration(milliseconds: 500),
     );
-    _fadeAnim = CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOut);
-    _fadeCtrl.forward();
+    _pageFade = CurvedAnimation(parent: _pageCtrl, curve: Curves.easeOut);
+    _pageCtrl.forward();
   }
 
   @override
   void dispose() {
-    _fadeCtrl.dispose();
+    _pageCtrl.dispose();
     _nameCtrl.dispose();
     _descCtrl.dispose();
-    _msgCtrl.dispose();
     _goalCtrl.dispose();
+    _msgCtrl.dispose();
     super.dispose();
   }
 
@@ -233,12 +204,26 @@ class _AddHabitPageState extends State<AddHabitPage>
     });
   }
 
+  Color get _pageBg {
+    final dark = HabifyTheme().isDarkContext(context);
+    return dark
+        ? Color.lerp(const Color(0xFF0F1117), _color, 0.08)!
+        : Color.lerp(const Color(0xFFF0F7F4), _color, 0.06)!;
+  }
+
+  Color get _cardBg {
+    final dark = HabifyTheme().isDarkContext(context);
+    return dark
+        ? Color.lerp(const Color(0xFF1E2535), _color, 0.07)!
+        : Color.lerp(Colors.white, _color, 0.04)!;
+  }
+
   void _save() {
     if (_nameCtrl.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: const Text('Please enter a habit name'),
-          backgroundColor: HabifyTheme().accent,
+          backgroundColor: _color,
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
@@ -248,7 +233,7 @@ class _AddHabitPageState extends State<AddHabitPage>
       return;
     }
     SoundEngine().complete();
-    final habit = {
+    widget.onSave?.call({
       'name': _nameCtrl.text.trim(),
       'emoji': _emoji,
       'color': _color,
@@ -260,8 +245,7 @@ class _AddHabitPageState extends State<AddHabitPage>
       'progress': 0.0,
       'done': false,
       'locked': 0.0,
-    };
-    widget.onSave?.call(habit);
+    });
     Navigator.pop(context);
   }
 
@@ -269,16 +253,15 @@ class _AddHabitPageState extends State<AddHabitPage>
   Widget build(BuildContext context) {
     final dark = HabifyTheme().isDarkContext(context);
     final th = HabifyTheme();
-    final accent = th.accent;
 
     return Scaffold(
-      backgroundColor: th.bg(dark),
+      backgroundColor: _pageBg,
       body: FadeTransition(
-        opacity: _fadeAnim,
+        opacity: _pageFade,
         child: SafeArea(
           child: Column(
             children: [
-              // ── App bar ──────────────────────────────────────
+              // App bar
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                 child: Row(
@@ -288,17 +271,18 @@ class _AddHabitPageState extends State<AddHabitPage>
                         SoundEngine().nav();
                         Navigator.pop(context);
                       },
-                      child: Container(
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 300),
                         width: 36,
                         height: 36,
                         decoration: BoxDecoration(
-                          color: th.surface(dark),
+                          color: _color.withOpacity(0.12),
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: th.glassBorder(dark)),
+                          border: Border.all(color: _color.withOpacity(0.3)),
                         ),
                         child: Icon(
                           Icons.close_rounded,
-                          color: th.textSec(dark),
+                          color: _color,
                           size: 18,
                         ),
                       ),
@@ -317,14 +301,22 @@ class _AddHabitPageState extends State<AddHabitPage>
                     ),
                     GestureDetector(
                       onTap: _save,
-                      child: Container(
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 300),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 18,
                           vertical: 8,
                         ),
                         decoration: BoxDecoration(
-                          color: accent,
+                          color: _color,
                           borderRadius: BorderRadius.circular(20),
+                          boxShadow: [
+                            BoxShadow(
+                              color: _color.withOpacity(0.35),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
                         ),
                         child: const Text(
                           'Save',
@@ -340,32 +332,31 @@ class _AddHabitPageState extends State<AddHabitPage>
                 ),
               ),
 
-              // ── Form ─────────────────────────────────────────
+              // Form
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.all(20),
+                  padding: const EdgeInsets.all(16),
                   children: [
-                    // ── Identity card ─────────────────────────────
-                    _section(
+                    // Identity
+                    _sec(
                       dark,
                       th,
                       children: [
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            // Emoji picker
                             GestureDetector(
                               onTap: () => _showEmojiPicker(context, dark, th),
-                              child: Container(
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 300),
                                 width: 72,
                                 height: 72,
                                 decoration: BoxDecoration(
                                   color: _color.withOpacity(0.12),
                                   borderRadius: BorderRadius.circular(18),
                                   border: Border.all(
-                                    color: _color.withOpacity(0.3),
+                                    color: _color.withOpacity(0.35),
                                     width: 1.5,
-                                    style: BorderStyle.solid,
                                   ),
                                 ),
                                 child: Center(
@@ -380,66 +371,63 @@ class _AddHabitPageState extends State<AddHabitPage>
                             Expanded(
                               child: Column(
                                 children: [
-                                  // Name
-                                  _inputField(
+                                  _input(
                                     ctrl: _nameCtrl,
                                     hint: 'Habit name',
                                     dark: dark,
                                     th: th,
-                                    onChanged: (v) => setState(() => _name = v),
                                   ),
                                   const SizedBox(height: 10),
-                                  // Description
-                                  _inputField(
+                                  _input(
                                     ctrl: _descCtrl,
                                     hint: 'Description (Optional)',
                                     dark: dark,
                                     th: th,
-                                    onChanged: (v) =>
-                                        setState(() => _description = v),
                                   ),
                                 ],
                               ),
                             ),
                           ],
                         ),
-                        _divider(dark),
-                        // Color
+                        _div(dark),
                         GestureDetector(
                           onTap: () => _showColorPicker(context, dark, th),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Row(
-                              children: [
-                                Text(
-                                  'Color',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w600,
-                                    color: th.textPri(dark),
-                                  ),
+                          child: Row(
+                            children: [
+                              Text(
+                                'Color',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: th.textPri(dark),
                                 ),
-                                const Spacer(),
-                                Container(
-                                  width: 52,
-                                  height: 24,
-                                  decoration: BoxDecoration(
-                                    color: _color,
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
+                              ),
+                              const Spacer(),
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 300),
+                                width: 56,
+                                height: 26,
+                                decoration: BoxDecoration(
+                                  color: _color,
+                                  borderRadius: BorderRadius.circular(13),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: _color.withOpacity(0.4),
+                                      blurRadius: 8,
+                                    ),
+                                  ],
                                 ),
-                                const SizedBox(width: 6),
-                                Icon(
-                                  Icons.chevron_right_rounded,
-                                  color: th.textSec(dark),
-                                  size: 18,
-                                ),
-                              ],
-                            ),
+                              ),
+                              const SizedBox(width: 6),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                color: th.textSec(dark),
+                                size: 18,
+                              ),
+                            ],
                           ),
                         ),
-                        _divider(dark),
-                        // Group
+                        _div(dark),
                         Row(
                           children: [
                             Text(
@@ -469,10 +457,10 @@ class _AddHabitPageState extends State<AddHabitPage>
                       ],
                     ),
 
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 12),
 
-                    // ── Habit Type ────────────────────────────────
-                    _section(
+                    // Habit Type
+                    _sec(
                       dark,
                       th,
                       children: [
@@ -511,7 +499,7 @@ class _AddHabitPageState extends State<AddHabitPage>
                         Container(
                           height: 42,
                           decoration: BoxDecoration(
-                            color: th.bg(dark),
+                            color: _color.withOpacity(0.08),
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Row(
@@ -528,9 +516,18 @@ class _AddHabitPageState extends State<AddHabitPage>
                                     margin: const EdgeInsets.all(3),
                                     decoration: BoxDecoration(
                                       color: active
-                                          ? accent
+                                          ? _color
                                           : Colors.transparent,
                                       borderRadius: BorderRadius.circular(10),
+                                      boxShadow: active
+                                          ? [
+                                              BoxShadow(
+                                                color: _color.withOpacity(0.3),
+                                                blurRadius: 6,
+                                                offset: const Offset(0, 2),
+                                              ),
+                                            ]
+                                          : [],
                                     ),
                                     child: Center(
                                       child: Text(
@@ -553,10 +550,10 @@ class _AddHabitPageState extends State<AddHabitPage>
                       ],
                     ),
 
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 12),
 
-                    // ── Goal Type ─────────────────────────────────
-                    _section(
+                    // Goal Type
+                    _sec(
                       dark,
                       th,
                       children: [
@@ -587,11 +584,11 @@ class _AddHabitPageState extends State<AddHabitPage>
                                 duration: const Duration(milliseconds: 180),
                                 decoration: BoxDecoration(
                                   color: active
-                                      ? accent.withOpacity(0.12)
-                                      : th.bg(dark),
+                                      ? _color.withOpacity(0.15)
+                                      : _color.withOpacity(0.05),
                                   borderRadius: BorderRadius.circular(12),
                                   border: Border.all(
-                                    color: active ? accent : Colors.transparent,
+                                    color: active ? _color : Colors.transparent,
                                     width: 1.5,
                                   ),
                                 ),
@@ -609,7 +606,7 @@ class _AddHabitPageState extends State<AddHabitPage>
                                         fontSize: 9,
                                         fontWeight: FontWeight.w600,
                                         color: active
-                                            ? accent
+                                            ? _color
                                             : th.textSec(dark),
                                       ),
                                       textAlign: TextAlign.center,
@@ -625,16 +622,15 @@ class _AddHabitPageState extends State<AddHabitPage>
                       ],
                     ),
 
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 12),
 
-                    // ── Goal Settings ─────────────────────────────
-                    _section(
+                    // Goal Settings
+                    _sec(
                       dark,
                       th,
                       children: [
-                        _settingRow(dark, th, 'Goal Period', 'Day-Long'),
-                        _divider(dark),
-                        // Goal Value
+                        _row(dark, th, 'Goal Period', 'Day-Long'),
+                        _div(dark),
                         Row(
                           children: [
                             Text(
@@ -649,10 +645,10 @@ class _AddHabitPageState extends State<AddHabitPage>
                             Container(
                               width: 80,
                               decoration: BoxDecoration(
-                                color: th.bg(dark),
+                                color: _color.withOpacity(0.08),
                                 borderRadius: BorderRadius.circular(8),
                                 border: Border.all(
-                                  color: accent.withOpacity(0.3),
+                                  color: _color.withOpacity(0.3),
                                 ),
                               ),
                               child: TextField(
@@ -662,9 +658,9 @@ class _AddHabitPageState extends State<AddHabitPage>
                                 style: TextStyle(
                                   fontSize: 16,
                                   fontWeight: FontWeight.w700,
-                                  color: accent,
+                                  color: _color,
                                   decoration: TextDecoration.underline,
-                                  decorationColor: accent,
+                                  decorationColor: _color,
                                 ),
                                 decoration: const InputDecoration(
                                   border: InputBorder.none,
@@ -682,10 +678,10 @@ class _AddHabitPageState extends State<AddHabitPage>
                               _goalUnit,
                               style: TextStyle(
                                 fontSize: 14,
-                                color: accent,
+                                color: _color,
                                 fontWeight: FontWeight.w600,
                                 decoration: TextDecoration.underline,
-                                decorationColor: accent,
+                                decorationColor: _color,
                               ),
                             ),
                             const SizedBox(width: 4),
@@ -705,20 +701,20 @@ class _AddHabitPageState extends State<AddHabitPage>
                               '*Complete $_goalValue $_goalUnit each day',
                               style: TextStyle(
                                 fontSize: 12,
-                                color: accent.withOpacity(0.8),
+                                color: _color.withOpacity(0.8),
                                 fontStyle: FontStyle.italic,
                               ),
                             ),
                           ),
-                        _divider(dark),
-                        _settingRow(dark, th, 'Task Days', 'Every Day'),
+                        _div(dark),
+                        _row(dark, th, 'Task Days', 'Every Day'),
                       ],
                     ),
 
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 12),
 
-                    // ── Time Range ────────────────────────────────
-                    _section(
+                    // Time Range
+                    _sec(
                       dark,
                       th,
                       children: [
@@ -731,7 +727,8 @@ class _AddHabitPageState extends State<AddHabitPage>
                           ),
                         ),
                         const SizedBox(height: 12),
-                        Row(
+                        Wrap(
+                          spacing: 8,
                           children:
                               [
                                 'Anytime',
@@ -740,34 +737,40 @@ class _AddHabitPageState extends State<AddHabitPage>
                                 'Evening',
                               ].map((t) {
                                 final active = _timeRange == t;
-                                return Padding(
-                                  padding: const EdgeInsets.only(right: 8),
-                                  child: GestureDetector(
-                                    onTap: () {
-                                      SoundEngine().tap();
-                                      setState(() => _timeRange = t);
-                                    },
-                                    child: AnimatedContainer(
-                                      duration: const Duration(
-                                        milliseconds: 180,
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 14,
-                                        vertical: 7,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: active ? accent : th.bg(dark),
-                                        borderRadius: BorderRadius.circular(20),
-                                      ),
-                                      child: Text(
-                                        t,
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600,
-                                          color: active
-                                              ? Colors.white
-                                              : th.textSec(dark),
-                                        ),
+                                return GestureDetector(
+                                  onTap: () {
+                                    SoundEngine().tap();
+                                    setState(() => _timeRange = t);
+                                  },
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 180),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 7,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: active
+                                          ? _color
+                                          : _color.withOpacity(0.08),
+                                      borderRadius: BorderRadius.circular(20),
+                                      boxShadow: active
+                                          ? [
+                                              BoxShadow(
+                                                color: _color.withOpacity(0.3),
+                                                blurRadius: 6,
+                                                offset: const Offset(0, 2),
+                                              ),
+                                            ]
+                                          : [],
+                                    ),
+                                    child: Text(
+                                      t,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: active
+                                            ? Colors.white
+                                            : th.textSec(dark),
                                       ),
                                     ),
                                   ),
@@ -777,10 +780,10 @@ class _AddHabitPageState extends State<AddHabitPage>
                       ],
                     ),
 
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 12),
 
-                    // ── Reminders ─────────────────────────────────
-                    _section(
+                    // Reminders
+                    _sec(
                       dark,
                       th,
                       children: [
@@ -801,14 +804,14 @@ class _AddHabitPageState extends State<AddHabitPage>
                                 SoundEngine().tap();
                                 setState(() => _reminders = v);
                               },
-                              activeColor: accent,
+                              activeColor: _color,
                               materialTapTargetSize:
                                   MaterialTapTargetSize.shrinkWrap,
                             ),
                           ],
                         ),
                         if (_reminders) ...[
-                          _divider(dark),
+                          _div(dark),
                           Row(
                             children: [
                               Text(
@@ -828,13 +831,14 @@ class _AddHabitPageState extends State<AddHabitPage>
                                   );
                                   if (t != null) setState(() => _remTime = t);
                                 },
-                                child: Container(
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 200),
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 12,
                                     vertical: 6,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: accent,
+                                    color: _color,
                                     borderRadius: BorderRadius.circular(20),
                                   ),
                                   child: Text(
@@ -849,9 +853,9 @@ class _AddHabitPageState extends State<AddHabitPage>
                               ),
                             ],
                           ),
-                          _divider(dark),
-                          _settingRow(dark, th, 'Ringtone', _ringtone),
-                          _divider(dark),
+                          _div(dark),
+                          _row(dark, th, 'Ringtone', 'Default'),
+                          _div(dark),
                           TextField(
                             controller: _msgCtrl,
                             style: TextStyle(
@@ -864,16 +868,15 @@ class _AddHabitPageState extends State<AddHabitPage>
                               border: InputBorder.none,
                               contentPadding: EdgeInsets.zero,
                             ),
-                            onChanged: (v) => setState(() => _remMsg = v),
                           ),
                         ],
                       ],
                     ),
 
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 12),
 
-                    // ── Extra Settings ────────────────────────────
-                    _section(
+                    // Extra
+                    _sec(
                       dark,
                       th,
                       children: [
@@ -894,14 +897,13 @@ class _AddHabitPageState extends State<AddHabitPage>
                                 SoundEngine().tap();
                                 setState(() => _showMemo = v);
                               },
-                              activeColor: accent,
+                              activeColor: _color,
                               materialTapTargetSize:
                                   MaterialTapTargetSize.shrinkWrap,
                             ),
                           ],
                         ),
-                        _divider(dark),
-                        // Chart Type
+                        _div(dark),
                         Row(
                           children: [
                             Text(
@@ -914,30 +916,27 @@ class _AddHabitPageState extends State<AddHabitPage>
                             ),
                             const Spacer(),
                             ...[
-                              {'type': 'Bar', 'icon': Icons.bar_chart_rounded},
-                              {
-                                'type': 'Line',
-                                'icon': Icons.show_chart_rounded,
-                              },
+                              {'t': 'Bar', 'i': Icons.bar_chart_rounded},
+                              {'t': 'Line', 'i': Icons.show_chart_rounded},
                             ].map((c) {
-                              final active = _chartType == c['type'];
+                              final active = _chartType == c['t'];
                               return GestureDetector(
                                 onTap: () {
                                   SoundEngine().tap();
-                                  setState(
-                                    () => _chartType = c['type'] as String,
-                                  );
+                                  setState(() => _chartType = c['t'] as String);
                                 },
                                 child: AnimatedContainer(
                                   duration: const Duration(milliseconds: 180),
                                   margin: const EdgeInsets.only(left: 8),
                                   padding: const EdgeInsets.all(8),
                                   decoration: BoxDecoration(
-                                    color: active ? accent : th.bg(dark),
+                                    color: active
+                                        ? _color
+                                        : _color.withOpacity(0.08),
                                     borderRadius: BorderRadius.circular(10),
                                   ),
                                   child: Icon(
-                                    c['icon'] as IconData,
+                                    c['i'] as IconData,
                                     color: active
                                         ? Colors.white
                                         : th.textSec(dark),
@@ -948,96 +947,32 @@ class _AddHabitPageState extends State<AddHabitPage>
                             }),
                           ],
                         ),
-                        _divider(dark),
-                        // Habit Term
-                        Row(
-                          children: [
-                            Text(
-                              'Habit Term',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                                color: th.textPri(dark),
-                              ),
-                            ),
-                          ],
+                        _div(dark),
+                        Text(
+                          'Habit Term',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: th.textPri(dark),
+                          ),
                         ),
                         const SizedBox(height: 10),
                         Row(
                           children: [
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Start Date',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: th.textSec(dark),
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 7,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: accent,
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  child: Text(
-                                    '${_startDate.year}-${_startDate.month.toString().padLeft(2, '0')}-${_startDate.day.toString().padLeft(2, '0')}',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                            _dateChip(
+                              'Start Date',
+                              '${_startDate.year}-'
+                                  '${_startDate.month.toString().padLeft(2, '0')}-'
+                                  '${_startDate.day.toString().padLeft(2, '0')}',
                             ),
                             const Spacer(),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'End Date',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: th.textSec(dark),
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 7,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: accent,
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  child: const Text(
-                                    'No End',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 12,
-                                      decoration: TextDecoration.underline,
-                                      decorationColor: Colors.white,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
+                            _dateChip('End Date', 'No End'),
                           ],
                         ),
                       ],
                     ),
 
-                    const SizedBox(height: 24),
-
-                    // Save button
+                    const SizedBox(height: 20),
                     PrimaryBtn(label: 'Save Habit', onTap: _save),
                     const SizedBox(height: 32),
                   ],
@@ -1050,39 +985,38 @@ class _AddHabitPageState extends State<AddHabitPage>
     );
   }
 
-  // ── Helper widgets ────────────────────────────────────────────
-  Widget _section(bool dark, HabifyTheme th, {required List<Widget> children}) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(18),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: th.cardBg(dark),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: th.glassBorder(dark)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: children,
+  // ── Helpers ───────────────────────────────────────────────────
+  Widget _sec(bool dark, HabifyTheme th, {required List<Widget> children}) =>
+      ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 300),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: _cardBg,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: _color.withOpacity(0.18)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: children,
+            ),
           ),
         ),
-      ),
-    );
-  }
+      );
 
-  Widget _inputField({
+  Widget _input({
     required TextEditingController ctrl,
     required String hint,
     required bool dark,
     required HabifyTheme th,
-    Function(String)? onChanged,
   }) => Container(
     decoration: BoxDecoration(
-      color: th.bg(dark),
+      color: _color.withOpacity(0.06),
       borderRadius: BorderRadius.circular(10),
-      border: Border.all(color: th.glassBorder(dark)),
+      border: Border.all(color: _color.withOpacity(0.18)),
     ),
     child: TextField(
       controller: ctrl,
@@ -1096,39 +1030,70 @@ class _AddHabitPageState extends State<AddHabitPage>
           vertical: 11,
         ),
       ),
-      onChanged: onChanged,
     ),
   );
 
-  Widget _divider(bool dark) => Container(
+  Widget _div(bool dark) => Container(
     height: 1,
     margin: const EdgeInsets.symmetric(vertical: 10),
-    color: HabifyTheme().divider(dark),
+    color: _color.withOpacity(0.12),
   );
 
-  Widget _settingRow(bool dark, HabifyTheme th, String label, String value) =>
-      Row(
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: th.textPri(dark),
-            ),
-          ),
-          const Spacer(),
-          Text(value, style: TextStyle(fontSize: 13, color: th.textSec(dark))),
-          const SizedBox(width: 4),
-          Icon(Icons.chevron_right_rounded, color: th.textSec(dark), size: 18),
-        ],
-      );
+  Widget _row(bool dark, HabifyTheme th, String label, String value) => Row(
+    children: [
+      Text(
+        label,
+        style: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
+          color: th.textPri(dark),
+        ),
+      ),
+      const Spacer(),
+      Text(value, style: TextStyle(fontSize: 13, color: th.textSec(dark))),
+      const SizedBox(width: 4),
+      Icon(Icons.chevron_right_rounded, color: th.textSec(dark), size: 18),
+    ],
+  );
 
-  // ── Emoji Picker ───────────────────────────────────────────────
-  void _showEmojiPicker(BuildContext context, bool dark, HabifyTheme th) {
+  Widget _dateChip(String label, String value) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        label,
+        style: TextStyle(fontSize: 12, color: _color.withOpacity(0.7)),
+      ),
+      const SizedBox(height: 4),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        decoration: BoxDecoration(
+          color: _color,
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: [
+            BoxShadow(
+              color: _color.withOpacity(0.3),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Text(
+          value,
+          style: const TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w600,
+            fontSize: 12,
+          ),
+        ),
+      ),
+    ],
+  );
+
+  // ── Emoji Picker ──────────────────────────────────────────────
+  void _showEmojiPicker(BuildContext ctx, bool dark, HabifyTheme th) {
     SoundEngine().tap();
     showModalBottomSheet(
-      context: context,
+      context: ctx,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (_) => ClipRRect(
@@ -1177,9 +1142,10 @@ class _AddHabitPageState extends State<AddHabitPage>
                           onTap: () {
                             SoundEngine().tap();
                             setState(() => _emoji = e);
-                            Navigator.pop(context);
+                            Navigator.pop(ctx);
                           },
-                          child: Container(
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
                             decoration: BoxDecoration(
                               color: _emoji == e
                                   ? _color.withOpacity(0.15)
@@ -1211,15 +1177,15 @@ class _AddHabitPageState extends State<AddHabitPage>
     );
   }
 
-  // ── Color Picker ───────────────────────────────────────────────
-  void _showColorPicker(BuildContext context, bool dark, HabifyTheme th) {
+  // ── Color Picker ──────────────────────────────────────────────
+  void _showColorPicker(BuildContext ctx, bool dark, HabifyTheme th) {
     SoundEngine().tap();
     showModalBottomSheet(
-      context: context,
+      context: ctx,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (_) => StatefulBuilder(
-        builder: (ctx, setSheetState) => ClipRRect(
+        builder: (sCtx, setS) => ClipRRect(
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
           child: BackdropFilter(
             filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
@@ -1252,25 +1218,25 @@ class _AddHabitPageState extends State<AddHabitPage>
                       color: th.textPri(dark),
                     ),
                   ),
-                  const SizedBox(height: 16),
-                  // Color preview
+                  const SizedBox(height: 14),
+                  // Preview
                   AnimatedContainer(
                     duration: const Duration(milliseconds: 300),
-                    width: 60,
-                    height: 60,
+                    width: 68,
+                    height: 68,
                     decoration: BoxDecoration(
                       color: _color,
                       shape: BoxShape.circle,
                       boxShadow: [
                         BoxShadow(
                           color: _color.withOpacity(0.5),
-                          blurRadius: 16,
-                          spreadRadius: 2,
+                          blurRadius: 20,
+                          spreadRadius: 3,
                         ),
                       ],
                     ),
                     child: Center(
-                      child: Text(_emoji, style: const TextStyle(fontSize: 26)),
+                      child: Text(_emoji, style: const TextStyle(fontSize: 30)),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -1287,47 +1253,82 @@ class _AddHabitPageState extends State<AddHabitPage>
                         onTap: () {
                           SoundEngine().tap();
                           setState(() => _color = c);
-                          setSheetState(() {});
+                          setS(() {});
                         },
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          decoration: BoxDecoration(
-                            color: c,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: active
-                                  ? th.textPri(dark)
-                                  : Colors.transparent,
-                              width: 3,
-                            ),
-                            boxShadow: active
-                                ? [
-                                    BoxShadow(
-                                      color: c.withOpacity(0.5),
-                                      blurRadius: 8,
-                                      spreadRadius: 2,
-                                    ),
-                                  ]
-                                : [],
+                        child: TweenAnimationBuilder<double>(
+                          tween: Tween(
+                            begin: active ? 1.0 : 0.9,
+                            end: active ? 1.15 : 1.0,
                           ),
-                          child: active
-                              ? const Icon(
-                                  Icons.check_rounded,
-                                  color: Colors.white,
-                                  size: 18,
-                                )
-                              : null,
+                          duration: const Duration(milliseconds: 300),
+                          curve: Curves.elasticOut,
+                          builder: (_, v, child) =>
+                              Transform.scale(scale: v, child: child),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            decoration: BoxDecoration(
+                              color: c,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: active
+                                    ? Colors.white
+                                    : Colors.transparent,
+                                width: 3,
+                              ),
+                              boxShadow: active
+                                  ? [
+                                      BoxShadow(
+                                        color: c.withOpacity(0.55),
+                                        blurRadius: 10,
+                                        spreadRadius: 2,
+                                      ),
+                                    ]
+                                  : [],
+                            ),
+                            child: active
+                                ? const Icon(
+                                    Icons.check_rounded,
+                                    color: Colors.white,
+                                    size: 18,
+                                  )
+                                : null,
+                          ),
                         ),
                       );
                     }).toList(),
                   ),
-                  const SizedBox(height: 20),
-                  PrimaryBtn(
-                    label: 'Done',
+                  const SizedBox(height: 16),
+                  GestureDetector(
                     onTap: () {
                       SoundEngine().tap();
-                      Navigator.pop(context);
+                      Navigator.pop(ctx);
                     },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 300),
+                      width: double.infinity,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: _color,
+                        borderRadius: BorderRadius.circular(14),
+                        boxShadow: [
+                          BoxShadow(
+                            color: _color.withOpacity(0.35),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: const Center(
+                        child: Text(
+                          'Done',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 8),
                 ],

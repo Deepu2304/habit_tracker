@@ -17,19 +17,25 @@ class _NavShellState extends State<NavShell> {
   int _tab = 0;
 
   static const _icons = [
-    Icons.home_rounded, Icons.bar_chart_rounded, Icons.people_rounded,
-    Icons.grid_view_rounded, Icons.settings_rounded,
+    Icons.home_rounded,
+    Icons.bar_chart_rounded,
+    Icons.people_rounded,
+    Icons.grid_view_rounded,
+    Icons.settings_rounded,
   ];
 
   final _screens = const [
-    HomeScreen(), StatsScreen(), GroupScreen(),
-    TrackerScreen(), SettingsScreen(),
+    HomeScreen(),
+    StatsScreen(),
+    GroupScreen(),
+    TrackerScreen(),
+    SettingsScreen(),
   ];
 
   @override
   Widget build(BuildContext context) {
-    final dark   = HabifyTheme().isDarkContext(context);
-    final th     = HabifyTheme();
+    final dark = HabifyTheme().isDarkContext(context);
+    final th = HabifyTheme();
     final accent = th.accent;
 
     return Scaffold(
@@ -47,10 +53,13 @@ class _NavShellState extends State<NavShell> {
                 color: th.surface(dark).withOpacity(0.85),
                 borderRadius: BorderRadius.circular(30),
                 border: Border.all(color: th.glassBorder(dark)),
-                boxShadow: [BoxShadow(
-                  color: Colors.black.withOpacity(0.08),
-                  blurRadius: 24, offset: const Offset(0, 4),
-                )],
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.08),
+                    blurRadius: 24,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -61,13 +70,21 @@ class _NavShellState extends State<NavShell> {
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 250),
                       curve: Curves.easeInOut,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
                       decoration: BoxDecoration(
-                        color: active ? accent.withOpacity(0.15) : Colors.transparent,
+                        color: active
+                            ? accent.withOpacity(0.15)
+                            : Colors.transparent,
                         borderRadius: BorderRadius.circular(20),
                       ),
-                      child: Icon(_icons[i],
-                        color: active ? accent : th.textSec(dark), size: 22),
+                      child: Icon(
+                        _icons[i],
+                        color: active ? accent : th.textSec(dark),
+                        size: 22,
+                      ),
                     ),
                   );
                 }),
